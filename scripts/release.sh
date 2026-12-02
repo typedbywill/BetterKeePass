@@ -24,7 +24,11 @@ cargo update -w --quiet || true
 cargo check --workspace --quiet
 
 git add -A
-git commit -m "chore: release $TAG" -m "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
+if git diff --cached --quiet; then
+  echo "Versão já está em $V; nenhum commit necessário."
+else
+  git commit -m "chore: release $TAG" -m "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
+fi
 git tag -a "$TAG" -m "BetterKeePass $TAG"
 
 echo
