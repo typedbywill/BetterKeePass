@@ -43,6 +43,7 @@ class SettingsDataStore @Inject constructor(
         val LOCK_TIMEOUT_MINUTES = intPreferencesKey("lock_timeout_minutes")
         val CLIPBOARD_TIMEOUT_SECONDS = intPreferencesKey("clipboard_timeout_seconds")
         val BIOMETRIC_SECRETS = stringPreferencesKey("biometric_secrets_json")
+        val SYNC_FOLDERS = stringPreferencesKey("sync_folders_json")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -124,6 +125,28 @@ class SettingsDataStore @Inject constructor(
     suspend fun setClipboardTimeoutSeconds(seconds: Int) {
         context.dataStore.edit { prefs ->
             prefs[Keys.CLIPBOARD_TIMEOUT_SECONDS] = seconds.coerceIn(5, 300)
+        }
+    }
+
+    /** Pasta (árvore SAF) onde o cofre vive, usada para achar cópias conflitantes do Syncthing. */
+    suspend fun getSyncFolder(vaultUri: String): String? {
+        val raw = context.dataStore.data.first()[Keys.SYNC_FOLDERS] ?: return null
+        return runCatching { JSONObject(raw).optString(vaultUri).ifBlank { null } }.getOrNull()
+    }
+
+    fun syncFolders(): Flow<Map<String, String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.SYNC_FOLDERS] ?: return@map emptyMap()
+        runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().associateWith { obj.getString(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    suspend fun setSyncFolder(vaultUri: String, treeUri: String?) {
+        context.dataStore.edit { prefs ->
+            val obj = runCatching { JSONObject(prefs[Keys.SYNC_FOLDERS] ?: "{}") }.getOrDefault(JSONObject())
+            if (treeUri == null) obj.remove(vaultUri) else obj.put(vaultUri, treeUri)
+            prefs[Keys.SYNC_FOLDERS] = obj.toString()
         }
     }
 

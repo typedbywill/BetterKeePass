@@ -232,6 +232,8 @@ impl From<HistoryEntrySummary> for HistoryEntrySummaryDto {
 pub struct MergeReportDto {
     pub added: u32,
     pub updated: u32,
+    pub deleted: u32,
+    pub moved: u32,
     pub unchanged: u32,
 }
 
@@ -240,6 +242,8 @@ impl From<MergeReport> for MergeReportDto {
         Self {
             added: u32::try_from(value.added).unwrap_or(u32::MAX),
             updated: u32::try_from(value.updated).unwrap_or(u32::MAX),
+            deleted: u32::try_from(value.deleted).unwrap_or(u32::MAX),
+            moved: u32::try_from(value.moved).unwrap_or(u32::MAX),
             unchanged: u32::try_from(value.unchanged).unwrap_or(u32::MAX),
         }
     }
