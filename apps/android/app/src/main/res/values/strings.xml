@@ -28,10 +28,6 @@
     <string name="vault_lock">Bloquear</string>
     <string name="vault_settings">Configurações</string>
     <string name="vault_add_entry">Nova entrada</string>
-    <string name="vault_conflict_title">Arquivo alterado externamente</string>
-    <string name="vault_conflict_message">O arquivo .kdbx foi modificado fora do app. Deseja mesclar as alterações antes de salvar?</string>
-    <string name="vault_conflict_merge">Mesclar e salvar</string>
-    <string name="vault_conflict_overwrite">Sobrescrever</string>
 
     <string name="detail_username">Usuário</string>
     <string name="detail_password">Senha</string>
@@ -109,6 +105,12 @@
     <string name="settings_category_appearance_desc">Tema e cores</string>
     <string name="settings_category_security">Segurança</string>
     <string name="settings_category_security_desc">Biometria, bloqueio e área de transferência</string>
+    <string name="settings_category_sync">Sincronização</string>
+    <string name="settings_category_sync_desc">Syncthing, Nextcloud e pastas compartilhadas</string>
+    <string name="settings_sync_folder">Pasta de sincronização</string>
+    <string name="settings_sync_folder_desc">Escolha a pasta onde o cofre está para mesclar cópias conflitantes (.sync-conflict) automaticamente</string>
+    <string name="settings_sync_folder_remove">Remover</string>
+    <string name="settings_sync_no_vault">Abra um cofre para configurar a sincronização.</string>
     <string name="settings_category_autofill">Preenchimento e passkeys</string>
     <string name="settings_category_autofill_desc">Integração com o Android</string>
     <string name="settings_lock_timeout">Bloqueio automático</string>

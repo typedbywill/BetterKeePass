@@ -148,3 +148,62 @@ fn crud_autofill_passkey_and_generators() {
     assert!(tree.children.iter().any(|g| g.name == "Redes"));
     assert!(tree.children.iter().any(|g| g.name == "Passkeys"));
 }
+
+/// Caminho usado pelo Android ao salvar: o arquivo mudou por fora, então mescla antes de gravar.
+#[test]
+fn merge_from_bytes_propagates_edits_and_deletions() {
+    let new_entry = |title: &str| NewEntryDto {
+        group_path: None,
+        title: title.to_owned(),
+        username: None,
+        password: None,
+        url: None,
+        notes: None,
+        tags: vec![],
+        custom_fields: vec![],
+    };
+
+    let base = VaultHandle::create(Some("Sync".to_owned()), Some("pw".to_owned()), None).unwrap();
+    let keep = base.add_entry(new_entry("Mantida")).unwrap();
+    let gone = base.add_entry(new_entry("Apagada")).unwrap();
+    let bytes = base.save().unwrap();
+
+    // Duas cópias do mesmo cofre: "celular" (local) e "desktop" (arquivo que o Syncthing trouxe).
+    let phone = VaultHandle::open(bytes.clone(), Some("pw".to_owned()), None).unwrap();
+    let desktop = VaultHandle::open(bytes, Some("pw".to_owned()), None).unwrap();
+
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    desktop.delete_entry(gone, true).unwrap();
+    desktop.add_entry(new_entry("Nova do desktop")).unwrap();
+    let remote_bytes = desktop.save().unwrap();
+
+    let report = phone
+        .merge_from_bytes(remote_bytes.clone(), Some("pw".to_owned()), None)
+        .unwrap();
+    assert_eq!(report.added, 1);
+    assert_eq!(report.deleted, 1);
+
+    let titles: Vec<_> = phone
+        .search(String::new())
+        .unwrap()
+        .into_iter()
+        .map(|e| e.title)
+        .collect();
+    assert!(titles.contains(&"Mantida".to_owned()), "{titles:?}");
+    assert!(titles.contains(&"Nova do desktop".to_owned()), "{titles:?}");
+    assert!(!titles.contains(&"Apagada".to_owned()), "{titles:?}");
+    assert!(phone.entry_details(keep).is_ok());
+
+    // Idempotente: mesclar o mesmo arquivo de novo não muda nada.
+    let again = phone
+        .merge_from_bytes(remote_bytes, Some("pw".to_owned()), None)
+        .unwrap();
+    assert_eq!((again.added, again.updated, again.deleted, again.moved), (0, 0, 0, 0));
+
+    // Chave diferente no remoto -> erro claro, nada é mesclado.
+    let other = VaultHandle::create(Some("X".to_owned()), Some("outra".to_owned()), None).unwrap();
+    assert!(matches!(
+        phone.merge_from_bytes(other.save().unwrap(), Some("pw".to_owned()), None),
+        Err(BkpError::WrongKey)
+    ));
+}

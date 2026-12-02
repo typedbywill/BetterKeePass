@@ -131,7 +131,7 @@ class PasskeyActivity : FragmentActivity() {
                                         groupPath = "Passkeys",
                                     )
                                 )
-                                vaultRepository.saveVault(forceOverwrite = false)
+                                vaultRepository.saveVault()
                                 val json = WebAuthnHelper.buildCreateResponseJson(created, clientDataBytes)
                                 val result = Intent()
                                 PendingIntentHandler.setCreateCredentialResponse(
@@ -171,7 +171,7 @@ class PasskeyActivity : FragmentActivity() {
                                     ),
                                 )
                             )
-                            vaultRepository.saveVault(forceOverwrite = false)
+                            vaultRepository.saveVault()
                             val result = Intent()
                             PendingIntentHandler.setCreateCredentialResponse(
                                 result,
@@ -236,7 +236,7 @@ class PasskeyActivity : FragmentActivity() {
                                     clientDataHashB64 = clientDataHashB64,
                                     userVerified = true,
                                 )
-                                vaultRepository.saveVault(forceOverwrite = false)
+                                vaultRepository.saveVault()
                                 val json = WebAuthnHelper.buildAssertionResponseJson(
                                     assertion,
                                     clientDataBytes,

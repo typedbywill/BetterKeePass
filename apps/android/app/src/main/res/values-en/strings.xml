@@ -28,10 +28,6 @@
     <string name="vault_lock">Lock</string>
     <string name="vault_settings">Settings</string>
     <string name="vault_add_entry">New entry</string>
-    <string name="vault_conflict_title">File modified externally</string>
-    <string name="vault_conflict_message">The .kdbx file was modified outside the app. Merge changes before saving?</string>
-    <string name="vault_conflict_merge">Merge and save</string>
-    <string name="vault_conflict_overwrite">Overwrite</string>
 
     <string name="detail_username">Username</string>
     <string name="detail_password">Password</string>
@@ -109,6 +105,12 @@
     <string name="settings_category_appearance_desc">Theme and colors</string>
     <string name="settings_category_security">Security</string>
     <string name="settings_category_security_desc">Biometrics, auto-lock and clipboard</string>
+    <string name="settings_category_sync">Sync</string>
+    <string name="settings_category_sync_desc">Syncthing, Nextcloud and shared folders</string>
+    <string name="settings_sync_folder">Sync folder</string>
+    <string name="settings_sync_folder_desc">Pick the folder that holds the vault to merge conflict copies (.sync-conflict) automatically</string>
+    <string name="settings_sync_folder_remove">Remove</string>
+    <string name="settings_sync_no_vault">Open a vault to configure sync.</string>
     <string name="settings_category_autofill">Autofill and passkeys</string>
     <string name="settings_category_autofill_desc">Android integration</string>
     <string name="settings_lock_timeout">Auto-lock</string>

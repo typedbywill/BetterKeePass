@@ -3,7 +3,6 @@ package app.betterkeepass.ui.editor
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.betterkeepass.data.SaveResult
 import app.betterkeepass.data.VaultRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +35,6 @@ data class EntryEditorUiState(
     val customFields: List<EditableCustomField> = emptyList(),
     val isSaving: Boolean = false,
     val savedDone: Boolean = false,
-    val showConflictDialog: Boolean = false,
     val error: String? = null,
 )
 
@@ -185,37 +183,11 @@ class EntryEditorViewModel @Inject constructor(
                     )
                 }
 
-                when (repository.saveVault()) {
-                    SaveResult.Saved -> _uiState.update { it.copy(savedDone = true, isSaving = false) }
-                    SaveResult.Conflict -> _uiState.update {
-                        it.copy(showConflictDialog = true, isSaving = false)
-                    }
-                }
+                repository.saveVault()
+                _uiState.update { it.copy(savedDone = true, isSaving = false) }
             }.onFailure { e ->
                 _uiState.update { it.copy(error = e.localizedMessage, isSaving = false) }
             }
         }
-    }
-
-    fun resolveConflictMerge() {
-        viewModelScope.launch {
-            runCatching {
-                repository.mergeAndSave()
-                _uiState.update { it.copy(showConflictDialog = false, savedDone = true) }
-            }
-        }
-    }
-
-    fun resolveConflictOverwrite() {
-        viewModelScope.launch {
-            runCatching {
-                repository.saveVault(forceOverwrite = true)
-                _uiState.update { it.copy(showConflictDialog = false, savedDone = true) }
-            }
-        }
-    }
-
-    fun dismissConflict() {
-        _uiState.update { it.copy(showConflictDialog = false) }
     }
 }

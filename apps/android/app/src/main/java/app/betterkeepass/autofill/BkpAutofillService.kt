@@ -169,7 +169,7 @@ class BkpAutofillService : AutofillService() {
                         customFields = customFields,
                     )
                 )
-                vaultRepository.saveVault(forceOverwrite = false)
+                vaultRepository.saveVault()
             }.onSuccess {
                 callback.onSuccess()
             }.onFailure { e ->

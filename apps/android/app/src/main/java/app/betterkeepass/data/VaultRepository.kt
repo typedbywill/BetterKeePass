@@ -8,11 +8,16 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.bkp_ffi.BkpException
 import uniffi.bkp_ffi.EntryDetailsDto
@@ -48,8 +53,30 @@ sealed interface VaultSessionState {
 
 sealed interface SaveResult {
     data object Saved : SaveResult
-    data object Conflict : SaveResult
+
+    /** Salvo depois de mesclar alterações feitas por fora (ex.: Syncthing). */
+    data class Merged(val report: MergeReportDto) : SaveResult
 }
+
+/** Cópia conflitante (`*.sync-conflict-*` etc.) encontrada na pasta de sincronização. */
+private data class ConflictCopy(val uri: Uri, val name: String)
+
+private const val MAX_SAVE_ATTEMPTS = 4
+
+private fun MergeReportDto?.plus(other: MergeReportDto?): MergeReportDto? = when {
+    other == null -> this
+    this == null -> other
+    else -> MergeReportDto(
+        added = added + other.added,
+        updated = updated + other.updated,
+        deleted = deleted + other.deleted,
+        moved = moved + other.moved,
+        unchanged = unchanged + other.unchanged,
+    )
+}
+
+/** `true` se o merge alterou o cofre local. */
+fun MergeReportDto.changed(): Boolean = added + updated + deleted + moved > 0u
 
 @Singleton
 class VaultRepository @Inject constructor(
@@ -59,6 +86,14 @@ class VaultRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _session = MutableStateFlow<VaultSessionState>(VaultSessionState.Locked)
     val session: StateFlow<VaultSessionState> = _session.asStateFlow()
+
+    /** Serializa gravações: autofill, passkeys e UI podem salvar ao mesmo tempo. */
+    private val saveMutex = Mutex()
+
+    private val _syncEvents = MutableSharedFlow<MergeReportDto>(extraBufferCapacity = 4)
+
+    /** Emitido quando um merge trouxe alterações de fora (a UI recarrega as listas). */
+    val syncEvents: SharedFlow<MergeReportDto> = _syncEvents.asSharedFlow()
 
     @Volatile
     private var lastBackgroundMs: Long = 0L
@@ -74,8 +109,9 @@ class VaultRepository @Inject constructor(
         password: String?,
         keyfileBytes: ByteArray?,
     ): VaultSessionState.Unlocked {
-        val bytes = withContext(Dispatchers.IO) { readUriBytes(uri) }
+        // Metadados ANTES do conteúdo: se o arquivo mudar no meio, o próximo salvar detecta e mescla.
         val meta = withContext(Dispatchers.IO) { readFileMeta(uri) }
+        val bytes = withContext(Dispatchers.IO) { readUriBytes(uri) }
         val displayName = withContext(Dispatchers.IO) { readDisplayName(uri) }
 
         val handle = withContext(Dispatchers.Default) {
@@ -124,41 +160,128 @@ class VaultRepository @Inject constructor(
         return unlocked
     }
 
-    suspend fun saveVault(forceOverwrite: Boolean = false): SaveResult {
-        val current = _session.value as? VaultSessionState.Unlocked
-            ?: throw BkpException.Locked()
+    /**
+     * Grava o cofre. Se o arquivo mudou por fora (Syncthing, outro dispositivo), mescla o que chegou
+     * antes de gravar, em vez de sobrescrever. Cópias conflitantes da pasta de sincronização também
+     * são absorvidas.
+     */
+    suspend fun saveVault(): SaveResult = saveMutex.withLock { saveLocked() }
 
-        if (!forceOverwrite) {
+    private suspend fun saveLocked(): SaveResult {
+        var merged: MergeReportDto? = null
+        repeat(MAX_SAVE_ATTEMPTS) {
+            val current = unlocked()
             val remoteMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
-            if (hasConflict(current.snapshot, remoteMeta)) {
-                return SaveResult.Conflict
-            }
-        }
+            val remoteChanged = hasConflict(current.snapshot, remoteMeta)
+            val copies = listConflictCopies(current)
 
-        val bytes = withContext(Dispatchers.Default) { current.handle.save() }
-        withContext(Dispatchers.IO) { writeUriBytes(current.uri, bytes) }
-        val updatedMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
-        _session.value = current.copy(snapshot = updatedMeta)
-        return SaveResult.Saved
+            merged = merged.plus(pullChanges(current, remoteChanged, copies))
+
+            val bytes = withContext(Dispatchers.Default) { current.handle.save() }
+            val beforeWrite = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
+            if (hasConflict(remoteMeta, beforeWrite)) {
+                // Mudou de novo durante o merge: refaz a partir do estado atual do arquivo.
+                _session.value = current.copy(snapshot = remoteMeta)
+                return@repeat
+            }
+
+            withContext(Dispatchers.IO) { writeUriBytes(current.uri, bytes) }
+            val updatedMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
+            _session.value = current.copy(snapshot = updatedMeta)
+            withContext(Dispatchers.IO) { copies.forEach(::archiveConflictCopy) }
+
+            val report = merged
+            if (report != null && report.changed()) _syncEvents.tryEmit(report)
+            return if (report != null) SaveResult.Merged(report) else SaveResult.Saved
+        }
+        throw IllegalStateException("O arquivo continua sendo alterado por outro app; tente novamente.")
     }
 
-    suspend fun mergeAndSave(): MergeReportDto {
-        val current = _session.value as? VaultSessionState.Unlocked
-            ?: throw BkpException.Locked()
+    /**
+     * Traz para o cofre aberto o que mudou no arquivo por fora. Grava só se absorveu cópias
+     * conflitantes (para não gerar uma nova sincronização à toa). Devolve `null` se nada mudou.
+     */
+    suspend fun syncFromRemote(): MergeReportDto? = saveMutex.withLock {
+        val current = _session.value as? VaultSessionState.Unlocked ?: return@withLock null
+        val remoteMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
+        val remoteChanged = hasConflict(current.snapshot, remoteMeta)
+        val copies = listConflictCopies(current)
+        if (!remoteChanged && copies.isEmpty()) return@withLock null
 
-        val remoteBytes = withContext(Dispatchers.IO) { readUriBytes(current.uri) }
-        val report = withContext(Dispatchers.Default) {
-            current.handle.mergeFromBytes(
-                remoteBytes,
-                cachedPasswordForMerge,
-                cachedKeyfileForMerge,
-            )
+        if (copies.isNotEmpty()) {
+            return@withLock (saveLocked() as? SaveResult.Merged)?.report
         }
-        val mergedBytes = withContext(Dispatchers.Default) { current.handle.save() }
-        withContext(Dispatchers.IO) { writeUriBytes(current.uri, mergedBytes) }
-        val updatedMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
-        _session.value = current.copy(snapshot = updatedMeta)
+        val report = pullChanges(current, remoteChanged = true, copies = emptyList())
+        _session.value = current.copy(snapshot = remoteMeta)
+        if (report != null && report.changed()) _syncEvents.tryEmit(report)
+        report
+    }
+
+    /** Mescla o arquivo (se mudou) e as cópias conflitantes no cofre aberto. */
+    private suspend fun pullChanges(
+        current: VaultSessionState.Unlocked,
+        remoteChanged: Boolean,
+        copies: List<ConflictCopy>,
+    ): MergeReportDto? {
+        var report: MergeReportDto? = null
+        if (remoteChanged) {
+            val bytes = withContext(Dispatchers.IO) { readUriBytes(current.uri) }
+            report = mergeBytes(current, bytes)
+        }
+        for (copy in copies) {
+            // Uma cópia ilegível não pode impedir o salvamento; ela só não é arquivada.
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) { readUriBytes(copy.uri) }
+                report = report.plus(mergeBytes(current, bytes))
+            }
+        }
         return report
+    }
+
+    private suspend fun mergeBytes(current: VaultSessionState.Unlocked, bytes: ByteArray): MergeReportDto =
+        withContext(Dispatchers.Default) {
+            current.handle.mergeFromBytes(bytes, cachedPasswordForMerge, cachedKeyfileForMerge)
+        }
+
+    private fun unlocked(): VaultSessionState.Unlocked =
+        _session.value as? VaultSessionState.Unlocked ?: throw BkpException.Locked()
+
+    private suspend fun listConflictCopies(current: VaultSessionState.Unlocked): List<ConflictCopy> {
+        val treeUri = settings.getSyncFolder(current.uri.toString())?.let(Uri::parse) ?: return emptyList()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val children = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    treeUri,
+                    DocumentsContract.getTreeDocumentId(treeUri),
+                )
+                val cols = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                )
+                buildList {
+                    context.contentResolver.query(children, cols, null, null, null)?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val name = cursor.getString(1) ?: continue
+                            if (ConflictNames.isConflictCopy(name, current.displayName)) {
+                                add(
+                                    ConflictCopy(
+                                        DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(0)),
+                                        name,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Renomeia a cópia para `.merged` para não ser mesclada de novo (falhar aqui é inofensivo). */
+    private fun archiveConflictCopy(copy: ConflictCopy) {
+        runCatching {
+            DocumentsContract.renameDocument(context.contentResolver, copy.uri, copy.name + ".merged")
+        }
     }
 
     fun lock() {
@@ -189,6 +312,9 @@ class VaultRepository @Inject constructor(
             val timeoutMinutes = settings.lockTimeoutMinutes.first()
             if (timeoutMinutes >= 0 && elapsedMs >= timeoutMinutes * 60_000L) {
                 lock()
+            } else {
+                // Voltou para o app sem bloquear: puxa o que o Syncthing/outro dispositivo alterou.
+                runCatching { syncFromRemote() }
             }
         }
     }

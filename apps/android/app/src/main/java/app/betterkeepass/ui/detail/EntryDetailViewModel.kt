@@ -3,7 +3,6 @@ package app.betterkeepass.ui.detail
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.betterkeepass.data.SaveResult
 import app.betterkeepass.data.SettingsDataStore
 import app.betterkeepass.data.VaultRepository
 import app.betterkeepass.security.ClipboardHelper
@@ -29,7 +28,6 @@ data class EntryDetailUiState(
     val revealedFields: Map<String, String> = emptyMap(),
     val otp: OtpCodeDto? = null,
     val history: List<HistoryEntrySummaryDto> = emptyList(),
-    val showConflictDialog: Boolean = false,
     val isDeleted: Boolean = false,
     val error: String? = null,
 )
@@ -149,10 +147,8 @@ class EntryDetailViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 repository.restoreHistory(entryUuid, index)
-                when (repository.saveVault()) {
-                    SaveResult.Saved -> load()
-                    SaveResult.Conflict -> _uiState.update { it.copy(showConflictDialog = true) }
-                }
+                repository.saveVault()
+                load()
             }.onFailure { e ->
                 _uiState.update { it.copy(error = e.localizedMessage) }
             }
@@ -163,37 +159,11 @@ class EntryDetailViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 repository.deleteEntry(entryUuid, permanent = false)
-                when (repository.saveVault()) {
-                    SaveResult.Saved -> _uiState.update { it.copy(isDeleted = true) }
-                    SaveResult.Conflict -> _uiState.update { it.copy(showConflictDialog = true) }
-                }
+                repository.saveVault()
+                _uiState.update { it.copy(isDeleted = true) }
             }.onFailure { e ->
                 _uiState.update { it.copy(error = e.localizedMessage) }
             }
         }
-    }
-
-    fun resolveConflictMerge() {
-        viewModelScope.launch {
-            runCatching {
-                repository.mergeAndSave()
-                _uiState.update { it.copy(showConflictDialog = false) }
-                load()
-            }
-        }
-    }
-
-    fun resolveConflictOverwrite() {
-        viewModelScope.launch {
-            runCatching {
-                repository.saveVault(forceOverwrite = true)
-                _uiState.update { it.copy(showConflictDialog = false) }
-                load()
-            }
-        }
-    }
-
-    fun dismissConflict() {
-        _uiState.update { it.copy(showConflictDialog = false) }
     }
 }

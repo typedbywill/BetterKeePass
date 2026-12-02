@@ -49,6 +49,11 @@ class VaultListViewModel @Inject constructor(
 
     private var loadJob: Job? = null
 
+    init {
+        // O arquivo foi alterado por fora (Syncthing etc.) e mesclado: recarrega a lista.
+        viewModelScope.launch { repository.syncEvents.collect { refresh() } }
+    }
+
     fun refresh() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {

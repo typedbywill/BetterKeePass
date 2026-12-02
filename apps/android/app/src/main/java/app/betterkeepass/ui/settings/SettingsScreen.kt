@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.view.autofill.AutofillManager
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -21,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +69,19 @@ fun SettingsScreen(
     val fetchFavicons by viewModel.fetchFavicons.collectAsStateWithLifecycle()
     val autofillManager = remember { context.getSystemService(AutofillManager::class.java) }
     val isAutofillActive = autofillManager?.hasEnabledAutofillServices() == true
+
+    val pickSyncFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // Permissão persistente: sem ela a pasta deixa de ser acessível quando o app fecha.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            viewModel.setSyncFolder(uri.toString())
+        }
+    }
 
     var showEnrollPasswordDialog by remember { mutableStateOf(false) }
     var enrollPassword by remember { mutableStateOf("") }
@@ -174,6 +190,35 @@ fun SettingsScreen(
                             range = 5f..120f,
                             onChange = viewModel::setClipboardTimeout,
                         )
+                    }
+
+                    SettingsPage.Sync -> {
+                        if (uiState.currentVaultUri == null) {
+                            Text(
+                                stringResource(R.string.settings_sync_no_vault),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = BkpTheme.colors.fgSubtle,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        } else {
+                            ListItem(
+                                headlineContent = { Text(stringResource(R.string.settings_sync_folder)) },
+                                supportingContent = {
+                                    Text(
+                                        uiState.syncFolderUri?.let { Uri.parse(it).lastPathSegment }
+                                            ?: stringResource(R.string.settings_sync_folder_desc),
+                                    )
+                                },
+                                trailingContent = {
+                                    if (uiState.syncFolderUri != null) {
+                                        TextButton(onClick = { viewModel.setSyncFolder(null) }) {
+                                            Text(stringResource(R.string.settings_sync_folder_remove))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.clickable { pickSyncFolder.launch(null) },
+                            )
+                        }
                     }
 
                     SettingsPage.Autofill -> {

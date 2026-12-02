@@ -23,6 +23,8 @@ data class SettingsUiState(
     val clipboardTimeoutSeconds: Int = 30,
     val biometricEnabled: Boolean = false,
     val currentVaultUri: String? = null,
+    /** Pasta (árvore SAF) do cofre atual, usada para achar cópias conflitantes do Syncthing. */
+    val syncFolderUri: String? = null,
 )
 
 @HiltViewModel
@@ -37,13 +39,15 @@ class SettingsViewModel @Inject constructor(
         settings.clipboardTimeoutSeconds,
         settings.biometricEnabledUris,
         repository.session,
-    ) { lockMin, clipSec, bioUris, session ->
+        settings.syncFolders(),
+    ) { lockMin, clipSec, bioUris, session, folders ->
         val uri = (session as? VaultSessionState.Unlocked)?.uri?.toString()
         SettingsUiState(
             lockTimeoutMinutes = lockMin,
             clipboardTimeoutSeconds = clipSec,
             biometricEnabled = uri != null && bioUris.contains(uri),
             currentVaultUri = uri,
+            syncFolderUri = uri?.let { folders[it] },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -85,6 +89,11 @@ class SettingsViewModel @Inject constructor(
             val secret = biometricCrypto.encryptPassword(cipher, masterPassword)
             settings.saveBiometricSecret(uri, secret)
         }
+    }
+
+    fun setSyncFolder(treeUri: String?) {
+        val uri = uiState.value.currentVaultUri ?: return
+        viewModelScope.launch { settings.setSyncFolder(uri, treeUri) }
     }
 
     fun disableBiometric() {

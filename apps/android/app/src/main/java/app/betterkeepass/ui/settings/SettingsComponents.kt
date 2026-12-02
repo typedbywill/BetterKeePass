@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -32,6 +33,11 @@ internal enum class SettingsPage(
         R.string.settings_category_security,
         R.string.settings_category_security_desc,
         Icons.Outlined.Security,
+    ),
+    Sync(
+        R.string.settings_category_sync,
+        R.string.settings_category_sync_desc,
+        Icons.Outlined.Sync,
     ),
     Autofill(
         R.string.settings_category_autofill,
