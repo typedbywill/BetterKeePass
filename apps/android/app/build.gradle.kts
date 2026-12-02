@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -25,7 +27,7 @@ android {
     // Assinatura de release: lida de variáveis de ambiente (CI) ou do arquivo
     // keystore.properties (local, ignorado pelo git). Sem credenciais, o release
     // sai sem assinatura (app-release-unsigned.apk).
-    val keystoreProps = java.util.Properties().apply {
+    val keystoreProps = Properties().apply {
         val f = rootProject.file("keystore.properties")
         if (f.exists()) f.inputStream().use { load(it) }
     }

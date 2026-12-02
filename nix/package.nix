@@ -21,6 +21,9 @@ let
     strictDeps = true;
     pname = "betterkeepass";
     version = "0.1.0";
+    # bkp-ffi (UniFFI, só para Android) não entra no build Nix: uniffi_bindgen
+    # 0.33 não compila no sandbox (askama.toml não é encontrado via symlink do vendor).
+    cargoExtraArgs = "--workspace --exclude bkp-ffi";
   };
 
   cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -82,7 +85,7 @@ in
       commonArgs
       // {
         inherit cargoArtifacts;
-        cargoClippyExtraArgs = "--workspace --all-targets -- -D warnings";
+        cargoClippyExtraArgs = "--all-targets -- -D warnings";
       }
     );
     fmt = craneLib.cargoFmt {
