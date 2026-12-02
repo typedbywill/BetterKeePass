@@ -67,7 +67,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ matrix.target }}
-          path: bkp-cli-*.*
+          path: |
+            bkp-cli-*.tar.gz
+            bkp-cli-*.zip
 
   desktop:
     needs: prepare
@@ -228,7 +230,7 @@ jobs:
           merge-multiple: true
       - name: Checksums
         working-directory: release-artifacts
-        run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+        run: find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS && cat SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
