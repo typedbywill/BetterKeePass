@@ -335,7 +335,7 @@ export function CommandPalette({
     setActiveView('vault');
   }
 
-  async function executeItem(item: PaletteItem, openOnly: boolean) {
+  async function executeItem(item: PaletteItem) {
     if (item.kind === 'folder') {
       openFolder(item.folder);
       return;
@@ -344,19 +344,8 @@ export function CommandPalette({
       item.run();
       return;
     }
-    if (openOnly) {
-      revealEntry(item.entry);
-      setCommandPaletteOpen(false);
-      return;
-    }
-    await api.copySecret(item.entry.uuid, 'password');
     revealEntry(item.entry);
     setCommandPaletteOpen(false);
-    pushToast({
-      kind: 'clipboard',
-      title: `${item.entry.title} · ${t.copiedPasswordToast}`,
-      clearAfterSeconds: clipboardClearSeconds,
-    });
   }
 
   const commandSlice = flatItems.filter((i) => i.kind === 'command');
@@ -374,7 +363,7 @@ export function CommandPalette({
           <button
             type="button"
             onMouseEnter={() => setActiveIndex(idx)}
-            onClick={() => void executeItem(item, false)}
+            onClick={() => void executeItem(item)}
             className={cn(
               'w-full flex items-center justify-between gap-3 px-3 py-2 text-[13px] rounded-lg transition-colors cursor-pointer text-left',
               active ? 'bg-surface-hover text-fg' : 'text-fg-muted hover:text-fg',
@@ -401,7 +390,7 @@ export function CommandPalette({
           <button
             type="button"
             onMouseEnter={() => setActiveIndex(idx)}
-            onClick={() => void executeItem(item, false)}
+            onClick={() => void executeItem(item)}
             className={cn(
               'w-full flex items-center justify-between gap-2 px-3 py-2 text-[13px] rounded-lg transition-colors cursor-pointer text-left',
               active ? 'bg-surface-hover text-fg' : 'text-fg-muted hover:text-fg',
@@ -423,7 +412,7 @@ export function CommandPalette({
         <button
           type="button"
           onMouseEnter={() => setActiveIndex(idx)}
-          onClick={() => void executeItem(item, false)}
+          onClick={() => void executeItem(item)}
           className={cn(
             'w-full flex items-center justify-between gap-3 px-3 py-2 text-[13px] rounded-lg transition-colors cursor-pointer text-left',
             active ? 'bg-surface-hover text-fg' : 'text-fg-muted hover:text-fg',
@@ -499,7 +488,7 @@ export function CommandPalette({
             );
           } else if (e.key === 'Enter' && flatItems[activeIndex]) {
             e.preventDefault();
-            void executeItem(flatItems[activeIndex], e.ctrlKey || e.metaKey);
+            void executeItem(flatItems[activeIndex]);
           } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
             const activeItem = flatItems[activeIndex];
             if (activeItem?.kind === 'entry') {
@@ -575,11 +564,11 @@ export function CommandPalette({
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1">
               <Kbd>Enter</Kbd>
-              <span>{t.copyPasswordHint}</span>
+              <span>{t.openEntryHint}</span>
             </span>
             <span className="flex items-center gap-1">
-              <Kbd>Ctrl+Enter</Kbd>
-              <span>{t.openEntryHint}</span>
+              <Kbd>Ctrl+C</Kbd>
+              <span>{t.copyPasswordHint}</span>
             </span>
           </div>
           <span className="flex items-center gap-1">
