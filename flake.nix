@@ -84,6 +84,7 @@
               openssl
               glib
               librsvg
+              xz
             ]
           );
           androidShell =
@@ -148,6 +149,10 @@
                 pkg-config
               ]
               ++ tauriLinuxDeps;
+
+            shellHook = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath tauriLinuxDeps}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            '';
           };
           android = androidShell;
         }
