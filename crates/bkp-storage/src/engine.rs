@@ -9,7 +9,7 @@ use std::{
 use bkp_core::{MergeReport, Vault};
 use secrecy::SecretString;
 
-use crate::{Result, Revision, Storage, StorageError, WriteOutcome};
+use crate::{OfflineCache, Result, Revision, Storage, StorageError, WriteOutcome};
 
 /// Tentativas máximas quando o remoto muda no meio do ciclo.
 const MAX_ATTEMPTS: usize = 5;
@@ -32,6 +32,17 @@ pub enum SyncStatus {
     Pulled,
     /// Gravou o remoto (com ou sem novidades trazidas).
     Pushed,
+    /// Sem acesso ao armazenamento: as alterações ficaram no cache local e serão enviadas depois.
+    Offline,
+}
+
+/// De onde o cofre foi aberto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenSource {
+    /// Do armazenamento (servidor/arquivo).
+    Remote,
+    /// Do cache local, porque o armazenamento estava indisponível.
+    Cache,
 }
 
 /// Resultado de um ciclo de sincronização.
@@ -51,6 +62,9 @@ pub struct SyncEngine<S: Storage> {
     last_rev: Option<Revision>,
     backup_dir: Option<PathBuf>,
     backups_to_keep: usize,
+    cache: Option<OfflineCache>,
+    /// Há alterações locais (feitas offline) que ainda precisam ir para o armazenamento.
+    pending_dirty: bool,
 }
 
 impl<S: Storage> SyncEngine<S> {
@@ -61,7 +75,21 @@ impl<S: Storage> SyncEngine<S> {
             last_rev,
             backup_dir: None,
             backups_to_keep: 10,
+            cache: None,
+            pending_dirty: false,
         }
+    }
+
+    /// Mantém uma cópia local para abrir e editar offline.
+    #[must_use]
+    pub fn with_cache(mut self, cache: OfflineCache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// `true` se há alterações offline esperando para serem enviadas.
+    pub fn has_pending_changes(&self) -> bool {
+        self.pending_dirty
     }
 
     /// Guarda as últimas `keep` versões do remoto em `dir` antes de sobrescrevê-lo.
@@ -89,6 +117,11 @@ impl<S: Storage> SyncEngine<S> {
 
     /// `true` se vale rodar um ciclo: o arquivo mudou ou há cópias conflitantes (Syncthing etc.).
     pub fn needs_sync(&self) -> Result<bool> {
+        if self.pending_dirty {
+            // Também consulta o armazenamento: se continuar offline, devolve o erro (e não "precisa").
+            self.storage.revision()?;
+            return Ok(true);
+        }
         Ok(self.remote_changed()? || !self.storage.list_conflict_siblings()?.is_empty())
     }
 
@@ -99,8 +132,83 @@ impl<S: Storage> SyncEngine<S> {
         Ok((vault, Self::new(storage, Some(rev))))
     }
 
+    /// Como [`open`](Self::open), mas com cache offline: se o armazenamento estiver indisponível,
+    /// abre a última cópia local; se houver alterações offline pendentes, mescla-as no cofre aberto.
+    pub fn open_cached(
+        storage: S,
+        creds: &Credentials,
+        cache: OfflineCache,
+    ) -> Result<(Vault, Self, OpenSource)> {
+        let cached = cache.load()?;
+        let open = |bytes: &[u8]| {
+            Vault::open_from_bytes(bytes, creds.password.clone(), creds.keyfile.as_deref())
+        };
+        match storage.read() {
+            Ok((bytes, rev)) => {
+                let mut vault = open(&bytes)?;
+                let mut pending = false;
+                if let Some(c) = cached.as_ref().filter(|c| c.dirty) {
+                    vault.merge(&open(&c.bytes)?)?;
+                    pending = true;
+                }
+                if !pending {
+                    // Falha ao gravar o cache não impede de abrir.
+                    let _ = cache.store(&bytes, Some(&rev), false);
+                }
+                let mut engine = Self::new(storage, Some(rev)).with_cache(cache);
+                engine.pending_dirty = pending;
+                Ok((vault, engine, OpenSource::Remote))
+            }
+            Err(e) if e.is_unavailable() => {
+                let c = cached.ok_or(e)?;
+                let vault = open(&c.bytes)?;
+                let mut engine = Self::new(storage, c.last_rev).with_cache(cache);
+                engine.pending_dirty = c.dirty;
+                Ok((vault, engine, OpenSource::Cache))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// Executa um ciclo. `dirty` indica que o cofre local tem alterações ainda não gravadas no remoto.
     pub fn sync(&mut self, vault: &mut Vault, creds: &Credentials, dirty: bool) -> Result<SyncReport> {
+        let dirty = dirty || self.pending_dirty;
+        match self.sync_inner(vault, creds, dirty) {
+            Ok((report, remote_bytes)) => {
+                if let Some(cache) = &self.cache {
+                    // Melhor esforço: o cache nunca faz o sync falhar.
+                    let _ = match &remote_bytes {
+                        Some(bytes) => cache.store(bytes, self.last_rev.as_ref(), false),
+                        None if self.pending_dirty => cache.mark(self.last_rev.as_ref(), false),
+                        None => Ok(()),
+                    };
+                }
+                self.pending_dirty = false;
+                Ok(report)
+            }
+            Err(e) if e.is_unavailable() && self.cache.is_some() => {
+                if dirty && let Some(cache) = &self.cache {
+                    let bytes = vault.save_to_bytes(creds.password.clone(), creds.keyfile.as_deref())?;
+                    cache.store(&bytes, self.last_rev.as_ref(), true)?;
+                    self.pending_dirty = true;
+                }
+                Ok(SyncReport {
+                    merge: MergeReport::default(),
+                    status: SyncStatus::Offline,
+                    siblings_merged: 0,
+                })
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Devolve também os bytes que agora representam o remoto (para atualizar o cache).
+    fn sync_inner(
+        &mut self,
+        vault: &mut Vault,
+        creds: &Credentials,
+        dirty: bool,
+    ) -> Result<(SyncReport, Option<Vec<u8>>)> {
         let mut total = MergeReport::default();
         let mut siblings_merged = 0usize;
         let mut dirty = dirty;
@@ -110,11 +218,14 @@ impl<S: Storage> SyncEngine<S> {
             let siblings = self.storage.list_conflict_siblings()?;
 
             if !dirty && siblings.is_empty() && current.is_some() && current == self.last_rev {
-                return Ok(SyncReport {
-                    merge: total,
-                    status: SyncStatus::UpToDate,
-                    siblings_merged,
-                });
+                return Ok((
+                    SyncReport {
+                        merge: total,
+                        status: SyncStatus::UpToDate,
+                        siblings_merged,
+                    },
+                    None,
+                ));
             }
 
             let mut remote_bytes: Option<Vec<u8>> = None;
@@ -139,7 +250,7 @@ impl<S: Storage> SyncEngine<S> {
             if !must_write {
                 self.last_rev = read_rev;
                 let status = if total.changed() { SyncStatus::Pulled } else { SyncStatus::UpToDate };
-                return Ok(SyncReport { merge: total, status, siblings_merged });
+                return Ok((SyncReport { merge: total, status, siblings_merged }, remote_bytes));
             }
 
             let out = vault.save_to_bytes(creds.password.clone(), creds.keyfile.as_deref())?;
@@ -154,7 +265,10 @@ impl<S: Storage> SyncEngine<S> {
                         let _ = self.storage.archive_sibling(sib);
                     }
                     siblings_merged += absorbed.len();
-                    return Ok(SyncReport { merge: total, status: SyncStatus::Pushed, siblings_merged });
+                    return Ok((
+                        SyncReport { merge: total, status: SyncStatus::Pushed, siblings_merged },
+                        Some(out),
+                    ));
                 }
                 WriteOutcome::Conflict => {
                     // O remoto mudou entre a leitura e a escrita: refaz o ciclo com o que já mesclamos.

@@ -6,7 +6,8 @@ import { BrandIcon } from './BrandIcon';
 import type { Translations } from '../i18n/pt-BR';
 import { api } from '../lib/tauri';
 import { useUiStore } from '../store/ui';
-import { Button, Checkbox, Input, PasswordInput } from '../ui';
+import { RemoteVaultPicker } from './RemoteVaultPicker';
+import { Button, Checkbox, Input, PasswordInput, SegmentedControl } from '../ui';
 
 export function UnlockScreen({ t }: { t: Translations }) {
   const queryClient = useQueryClient();
@@ -16,6 +17,10 @@ export function UnlockScreen({ t }: { t: Translations }) {
     queryFn: () => api.getPinSessionStatus(),
   });
   const [mode, setMode] = useState<'open' | 'create'>('open');
+  const [source, setSource] = useState<'local' | 'cloud'>('local');
+  const [remoteProfileId, setRemoteProfileId] = useState('');
+  const [backendPassword, setBackendPassword] = useState('');
+  const pushToast = useUiStore((s) => s.pushToast);
   const [vaultPath, setVaultPath] = useState(recentVaults[0] || './cofre.kdbx');
   const [password, setPassword] = useState('');
   const [keyfile, setKeyfile] = useState('');
@@ -47,6 +52,24 @@ export function UnlockScreen({ t }: { t: Translations }) {
     setError(null);
     setBusy(true);
     try {
+      if (mode === 'open' && source === 'cloud') {
+        const profiles = await api.listRemoteProfiles();
+        const profile = profiles.find((p) => p.id === remoteProfileId) ?? profiles[0];
+        if (!profile) throw new Error(t.remoteNoServers);
+        const offline = await api.openRemoteVault({
+          profileId: profile.id,
+          backendPassword: backendPassword || undefined,
+          password,
+          keyfile: keyfile || undefined,
+          keepOpen,
+        });
+        setPassword('');
+        setBackendPassword('');
+        if (offline) pushToast({ kind: 'warning', title: t.remoteOfflineToast });
+        await queryClient.invalidateQueries({ queryKey: ['app-config'] });
+        setUnlocked(true, profile.url);
+        return;
+      }
       if (mode === 'open') {
         await api.openVault(vaultPath, password, keyfile || undefined, keepOpen);
       } else {
@@ -203,10 +226,32 @@ export function UnlockScreen({ t }: { t: Translations }) {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4">
+              {mode === 'open' && (
+                <SegmentedControl
+                  value={source}
+                  onChange={(v) => { setSource(v); setError(null); }}
+                  ariaLabel={t.selectedVault}
+                  options={[
+                    { value: 'local', label: t.sourceLocal },
+                    { value: 'cloud', label: t.sourceCloud },
+                  ]}
+                />
+              )}
+              {mode === 'open' && source === 'cloud' ? (
+                <RemoteVaultPicker
+                  t={t}
+                  profileId={remoteProfileId}
+                  onProfileIdChange={setRemoteProfileId}
+                  backendPassword={backendPassword}
+                  onBackendPasswordChange={setBackendPassword}
+                  onError={setError}
+                />
+              ) : (
               <label className="flex flex-col gap-1.5 text-xs font-medium text-fg-muted">
                 {t.selectedVault}
                 <span className="flex gap-2"><Input value={vaultPath} onChange={e => setVaultPath(e.target.value)} aria-label={t.vaultPath} className="font-mono min-w-0" required /><Button type="button" variant="secondary" size="md" onPress={() => void browseVault()} aria-label={t.browseVault}><FolderOpen className="h-4 w-4" /></Button></span>
               </label>
+              )}
               <label className="flex flex-col gap-1.5 text-xs font-medium text-fg-muted">
                 {t.masterPassword}
                 <PasswordInput value={password} onChange={e => setPassword(e.target.value)} aria-label={t.masterPassword} revealLabel={t.reveal} hideLabel={t.hide} capsLockLabel={t.capsLockOn} autoFocus />

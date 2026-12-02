@@ -18,7 +18,7 @@ export interface EntrySummary {
 }
 
 export interface SyncReport {
-  status: 'upToDate' | 'pulled' | 'pushed';
+  status: 'upToDate' | 'pulled' | 'pushed' | 'offline';
   added: number;
   updated: number;
   deleted: number;
@@ -28,6 +28,27 @@ export interface SyncReport {
 
 export function syncReportChanged(r: SyncReport): boolean {
   return r.added + r.updated + r.deleted + r.moved + r.siblingsMerged > 0;
+}
+
+export interface RemoteProfile {
+  id: string;
+  name: string;
+  url: string;
+  username: string;
+  allowInsecureHttp: boolean;
+  rememberPassword: boolean;
+  /** Há senha do servidor guardada no sistema (não precisa digitar ao abrir). */
+  hasStoredPassword: boolean;
+}
+
+export interface RemoteProfileInput {
+  id?: string;
+  name: string;
+  url: string;
+  username: string;
+  allowInsecureHttp: boolean;
+  rememberPassword: boolean;
+  password?: string;
 }
 
 export interface GroupNode {
@@ -450,6 +471,45 @@ export const api = {
       await invoke('lock_vault');
     }
   },
+  async listRemoteProfiles(): Promise<RemoteProfile[]> {
+    if (hasTauri()) return invoke<RemoteProfile[]>('list_remote_profiles');
+    return [];
+  },
+  async saveRemoteProfile(input: RemoteProfileInput): Promise<RemoteProfile> {
+    if (hasTauri()) return invoke<RemoteProfile>('save_remote_profile', { input });
+    return { ...input, id: input.id ?? 'mock', hasStoredPassword: input.rememberPassword };
+  },
+  async deleteRemoteProfile(id: string): Promise<void> {
+    if (hasTauri()) await invoke('delete_remote_profile', { id });
+  },
+  async testRemoteConnection(
+    url: string,
+    username: string,
+    password: string,
+    allowInsecureHttp: boolean,
+  ): Promise<void> {
+    if (hasTauri()) {
+      await invoke('test_remote_connection', { url, username, password, allowInsecureHttp });
+    }
+  },
+  /** Devolve `true` se abriu a partir da cópia local (servidor indisponível). */
+  async openRemoteVault(args: {
+    profileId: string;
+    backendPassword?: string;
+    password: string;
+    keyfile?: string;
+    keepOpen?: boolean;
+  }): Promise<boolean> {
+    if (!hasTauri()) return false;
+    const res = await invoke<{ offline: boolean }>('open_remote_vault', {
+      profileId: args.profileId,
+      backendPassword: args.backendPassword || null,
+      password: args.password,
+      keyfile: args.keyfile || null,
+      keepOpen: args.keepOpen ?? false,
+    });
+    return res.offline;
+  },
   async syncNow(): Promise<SyncReport> {
     if (hasTauri()) {
       return invoke<SyncReport>('sync_now');
@@ -459,6 +519,12 @@ export const api = {
   async onVaultSynced(callback: (report: SyncReport) => void): Promise<() => void> {
     if (hasTauri()) {
       return listen<SyncReport>('vault-synced', (e) => callback(e.payload));
+    }
+    return () => {};
+  },
+  async onVaultOffline(callback: () => void): Promise<() => void> {
+    if (hasTauri()) {
+      return listen('vault-offline', () => callback());
     }
     return () => {};
   },

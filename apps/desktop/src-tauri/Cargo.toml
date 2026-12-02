@@ -28,6 +28,14 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid = { version = "1.18", features = ["v4", "serde"] }
 zeroize = "1"
 
+# Segredos do servidor (senha WebDAV) no cofre de segredos do SO.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 

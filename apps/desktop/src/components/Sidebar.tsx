@@ -448,7 +448,9 @@ export function Sidebar({
     try {
       const report = await api.syncNow();
       // Quando houve mudanças o próprio evento `vault-synced` recarrega a lista e avisa.
-      if (!syncReportChanged(report)) {
+      if (report.status === 'offline') {
+        pushToast({ kind: 'warning', title: t.syncOfflineToast });
+      } else if (!syncReportChanged(report)) {
         pushToast({ kind: 'success', title: t.syncUpToDateToast });
       }
     } catch (e) {

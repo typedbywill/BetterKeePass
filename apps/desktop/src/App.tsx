@@ -98,6 +98,9 @@ export function App() {
       })
       .then(keep);
     void api
+      .onVaultOffline(() => pushToast({ kind: 'warning', title: t.syncOfflineToast }))
+      .then(keep);
+    void api
       .onVaultSyncError((message) => {
         pushToast({ kind: 'warning', title: t.syncErrorToast, description: message });
       })

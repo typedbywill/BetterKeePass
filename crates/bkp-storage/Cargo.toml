@@ -6,11 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 description = "Backends de armazenamento (arquivo local/Syncthing) e motor de sincronização do BetterKeePass"
 
+[features]
+default = ["webdav"]
+# Backend WebDAV/Nextcloud (HTTP via attohttpc + rustls; ureq não aceita PROPFIND/MOVE).
+webdav = ["dep:attohttpc", "dep:base64"]
+
 [dependencies]
+base64 = { workspace = true, optional = true }
 bkp-core.workspace = true
 getrandom.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+attohttpc = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [lints]
@@ -18,3 +26,4 @@ workspace = true
 
 [dev-dependencies]
 uuid.workspace = true
+base64.workspace = true

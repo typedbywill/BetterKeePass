@@ -5,6 +5,14 @@ use thiserror::Error;
 /// Resultado padrão do crate.
 pub type Result<T> = std::result::Result<T, StorageError>;
 
+impl StorageError {
+    /// `true` para falhas de rede/servidor em que vale trabalhar offline e tentar depois.
+    #[must_use]
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(_))
+    }
+}
+
 /// Erros de armazenamento e sincronização.
 #[derive(Debug, Error)]
 pub enum StorageError {
@@ -23,6 +31,14 @@ pub enum StorageError {
     /// O arquivo continuou mudando durante todas as tentativas de sincronização.
     #[error("o arquivo remoto continua sendo alterado; tente sincronizar novamente")]
     TooManyConflicts,
+
+    /// Usuário ou senha recusados pelo servidor.
+    #[error("credenciais recusadas pelo servidor")]
+    Unauthorized,
+
+    /// Configuração inválida (URL malformada, `http://` sem permissão etc.).
+    #[error("configuração inválida: {0}")]
+    InvalidConfig(String),
 
     /// Backend indisponível (rede, servidor, permissão).
     #[error("armazenamento indisponível: {0}")]

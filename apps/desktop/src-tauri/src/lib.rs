@@ -18,6 +18,8 @@ use bkp_core::{
 use bkp_platform::ClipboardManager;
 use bkp_protocol::PairedBrowser;
 use bkp_storage::{Credentials, LocalFile, Revision, Storage, SyncEngine, SyncReport, SyncStatus};
+
+type Engine = SyncEngine<Box<dyn Storage>>;
 use chacha20poly1305::{
     ChaCha20Poly1305, KeyInit, Nonce,
     aead::{Aead, Payload},
@@ -29,6 +31,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod ipc;
+mod remote;
 
 const MAX_FAVICON_BYTES: u64 = 262_144;
 /// Tempo até tentar de novo um domínio sem favicon.
@@ -42,23 +45,22 @@ struct UnlockedVault {
     last_activity: Instant,
     keep_open: bool,
     /// Motor de sincronização do arquivo (detecta alterações externas, ex.: Syncthing).
-    engine: SyncEngine<LocalFile>,
+    engine: Engine,
+    /// `Some(id)` quando o cofre veio de um servidor WebDAV (sem PIN de sessão, que guarda um caminho local).
+    remote_profile: Option<String>,
     /// Há alterações locais ainda não gravadas no arquivo (ex.: a gravação falhou).
     dirty: bool,
 }
 
 impl UnlockedVault {
-    /// `last_rev` é a revisão do arquivo lida ANTES de abrir o cofre (`None` se o arquivo é novo).
     fn new(
         vault: Vault,
         path: PathBuf,
         master_password: Option<SecretString>,
         keyfile: Option<PathBuf>,
         keep_open: bool,
-        last_rev: Option<Revision>,
+        engine: Engine,
     ) -> Self {
-        let engine = SyncEngine::new(LocalFile::new(&path), last_rev)
-            .with_backups(backup_dir_for(&path), 10);
         Self {
             vault,
             path,
@@ -67,6 +69,7 @@ impl UnlockedVault {
             last_activity: Instant::now(),
             keep_open,
             engine,
+            remote_profile: None,
             dirty: false,
         }
     }
@@ -103,6 +106,16 @@ impl UnlockedVault {
     }
 }
 
+/// Motor para um arquivo local. `last_rev` é a revisão lida ANTES de abrir o cofre.
+fn local_engine(path: &Path, last_rev: Option<Revision>) -> Engine {
+    let storage: Box<dyn Storage> = Box::new(LocalFile::new(path));
+    with_backups(SyncEngine::new(storage, last_rev), path)
+}
+
+fn with_backups(engine: Engine, path: &Path) -> Engine {
+    engine.with_backups(backup_dir_for(path), 10)
+}
+
 /// Pasta com as últimas versões do arquivo antes de cada sobrescrita (`<dados>/backups/<hash>`).
 fn backup_dir_for(path: &Path) -> PathBuf {
     let name = path
@@ -135,6 +148,7 @@ impl From<&SyncReport> for SyncReportDto {
                 SyncStatus::UpToDate => "upToDate",
                 SyncStatus::Pulled => "pulled",
                 SyncStatus::Pushed => "pushed",
+                SyncStatus::Offline => "offline",
             },
             added: r.merge.added,
             updated: r.merge.updated,
@@ -147,20 +161,27 @@ impl From<&SyncReport> for SyncReportDto {
 
 /// Intervalo de verificação do arquivo (um `stat` por ciclo, barato).
 const SYNC_POLL_INTERVAL: Duration = Duration::from_secs(3);
+/// Cofres em servidor consultam a cada N ciclos (HEAD + PROPFIND por consulta: não vale a cada 3 s).
+const REMOTE_POLL_EVERY: u64 = 10;
 
 /// Vigia o arquivo do cofre: quando o Syncthing (ou outro app) o altera, mescla na sessão aberta.
 /// Não conta como atividade do usuário, então não adia o bloqueio automático.
 fn spawn_sync_poller(session: Arc<Mutex<Option<UnlockedVault>>>, app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut last_error = String::new();
+        let mut tick = 0u64;
         loop {
             std::thread::sleep(SYNC_POLL_INTERVAL);
+            tick += 1;
             let outcome = {
                 let Ok(mut guard) = session.lock() else { continue };
                 let Some(unlocked) = guard.as_mut() else {
                     last_error.clear();
                     continue;
                 };
+                if unlocked.remote_profile.is_some() && !tick.is_multiple_of(REMOTE_POLL_EVERY) {
+                    continue;
+                }
                 match unlocked.engine.needs_sync() {
                     Ok(true) => Some(unlocked.sync(false)),
                     Ok(false) => None,
@@ -181,6 +202,17 @@ fn spawn_sync_poller(session: Arc<Mutex<Option<UnlockedVault>>>, app: tauri::App
 
 /// Avisa a interface quando um sync trouxe novidades de fora (para recarregar a lista).
 fn notify_if_merged(report: &SyncReport) {
+    // Avisa uma vez por queda de conexão (e de novo só depois que voltar).
+    static OFFLINE_NOTIFIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if report.status == SyncStatus::Offline {
+        if !OFFLINE_NOTIFIED.swap(true, std::sync::atomic::Ordering::SeqCst)
+            && let Some(app) = APP_HANDLE.get()
+        {
+            let _ = app.emit("vault-offline", ());
+        }
+    } else {
+        OFFLINE_NOTIFIED.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
     if (report.merge.changed() || report.siblings_merged > 0)
         && let Some(app) = APP_HANDLE.get()
     {
@@ -541,14 +573,8 @@ async fn open_vault(
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault::new(
-        vault,
-        pb,
-        secret,
-        kf,
-        keep_open.unwrap_or(false),
-        last_rev,
-    ));
+    let engine = local_engine(&pb, last_rev);
+    *guard = Some(UnlockedVault::new(vault, pb, secret, kf, keep_open.unwrap_or(false), engine));
     Ok(())
 }
 
@@ -592,14 +618,8 @@ async fn create_vault(
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault::new(
-        vault,
-        pb,
-        secret,
-        None,
-        keep_open.unwrap_or(false),
-        last_rev,
-    ));
+    let engine = local_engine(&pb, last_rev);
+    *guard = Some(UnlockedVault::new(vault, pb, secret, None, keep_open.unwrap_or(false), engine));
     Ok(())
 }
 
@@ -635,6 +655,9 @@ async fn set_session_pin(state: State<'_, AppState>, pin: String) -> Result<(), 
         let Some(unlocked) = guard.as_ref() else {
             return Err("cofre bloqueado".to_owned());
         };
+        if unlocked.remote_profile.is_some() {
+            return Err("o PIN de sessão ainda não está disponível para cofres em servidor".to_owned());
+        }
         PersistedSessionPayload {
             path: unlocked.path.to_string_lossy().into_owned(),
             password: unlocked
@@ -731,14 +754,8 @@ async fn unlock_with_pin(state: State<'_, AppState>, pin: String) -> Result<Stri
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault::new(
-        vault,
-        pb,
-        secret,
-        kf,
-        payload.keep_open,
-        last_rev,
-    ));
+    let engine = local_engine(&pb, last_rev);
+    *guard = Some(UnlockedVault::new(vault, pb, secret, kf, payload.keep_open, engine));
     Ok(payload.path)
 }
 
@@ -1548,6 +1565,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_now,
+            remote::list_remote_profiles,
+            remote::save_remote_profile,
+            remote::delete_remote_profile,
+            remote::test_remote_connection,
+            remote::open_remote_vault,
             open_vault,
             create_vault,
             get_pin_session_status,

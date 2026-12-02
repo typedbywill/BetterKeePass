@@ -3,13 +3,19 @@
 //! - [`Storage`]: onde o arquivo vive (pasta local sincronizada por Syncthing, WebDAV, SFTP…).
 //! - [`SyncEngine`]: ciclo "ler remoto → mesclar → gravar se ninguém mexeu no meio".
 
+mod cache;
 mod engine;
 mod error;
 mod local;
+#[cfg(feature = "webdav")]
+mod webdav;
 
-pub use engine::{Credentials, SyncEngine, SyncReport, SyncStatus};
+pub use cache::{CachedVault, OfflineCache};
+pub use engine::{Credentials, OpenSource, SyncEngine, SyncReport, SyncStatus};
 pub use error::{Result, StorageError};
 pub use local::LocalFile;
+#[cfg(feature = "webdav")]
+pub use webdav::{WebDav, WebDavConfig};
 
 use serde::{Deserialize, Serialize};
 
@@ -63,4 +69,25 @@ pub trait Storage: Send + Sync {
 
     /// Marca a cópia como já mesclada (renomeia para `.merged`) para não ser processada de novo.
     fn archive_sibling(&self, sibling: &SiblingRef) -> Result<()>;
+}
+
+impl<T: Storage + ?Sized> Storage for Box<T> {
+    fn revision(&self) -> Result<Option<Revision>> {
+        (**self).revision()
+    }
+    fn read(&self) -> Result<(Vec<u8>, Revision)> {
+        (**self).read()
+    }
+    fn write_if_match(&self, bytes: &[u8], expected: Option<&Revision>) -> Result<WriteOutcome> {
+        (**self).write_if_match(bytes, expected)
+    }
+    fn list_conflict_siblings(&self) -> Result<Vec<SiblingRef>> {
+        (**self).list_conflict_siblings()
+    }
+    fn read_sibling(&self, sibling: &SiblingRef) -> Result<Vec<u8>> {
+        (**self).read_sibling(sibling)
+    }
+    fn archive_sibling(&self, sibling: &SiblingRef) -> Result<()> {
+        (**self).archive_sibling(sibling)
+    }
 }
