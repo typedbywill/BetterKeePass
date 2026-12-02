@@ -138,10 +138,13 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - uses: android-actions/setup-android@v3
       - name: NDK e cargo-ndk
+        # Usa o SDK já instalado no runner ($ANDROID_HOME). Não usar android-actions/setup-android:
+        # ele quebra ao aceitar licenças com o cmdline-tools fixado.
         run: |
-          sdkmanager --install "ndk;27.2.12479018"
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;27.2.12479018"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           cargo install cargo-ndk --locked
       - name: Decodificar keystore
