@@ -15,6 +15,7 @@ use bkp_protocol::{
     ClientRequest, ErrorCode, HostResponse, LoginCandidate, NoiseSession, PairedBrowser,
     PairingChallenge, read_frame, write_frame,
 };
+use bkp_passkey::{CreateCredentialRequest, GetAssertionRequest};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Serialize;
 use uuid::Uuid;
@@ -236,10 +237,11 @@ fn handle_request(req: ClientRequest, ctx: &IpcContext, caller: &Caller) -> Host
             username,
             password,
         } => save_login(unlocked, &origin, title, username, password),
-        ClientRequest::PasskeyCreate { .. } | ClientRequest::PasskeyGet { .. } => error(
-            ErrorCode::InvalidRequest,
-            "passkeys ainda não implementadas no aplicativo",
-        ),
+        ClientRequest::PasskeyCreate { request } => passkey_create(unlocked, &request),
+        ClientRequest::PasskeyGet {
+            request,
+            allow_credential_ids,
+        } => passkey_get(unlocked, &request, &allow_credential_ids),
         ClientRequest::Ping | ClientRequest::PairInit { .. } | ClientRequest::PairConfirm { .. } => {
             error(ErrorCode::InternalError, "rota inesperada")
         }
@@ -462,6 +464,62 @@ fn save_login(
         return error(ErrorCode::InternalError, e.to_string());
     }
     HostResponse::LoginSaved { entry_uuid: uuid }
+}
+
+fn save_unlocked(unlocked: &UnlockedVault) -> Result<(), String> {
+    unlocked
+        .vault
+        .save(
+            &unlocked.path,
+            unlocked.master_password.clone(),
+            unlocked.keyfile.as_deref(),
+        )
+        .map_err(|e| e.to_string())
+}
+
+fn passkey_create(unlocked: &mut UnlockedVault, req: &CreateCredentialRequest) -> HostResponse {
+    let (record, response) = match bkp_passkey::create_credential(req) {
+        Ok(v) => v,
+        Err(e) => return error(ErrorCode::InvalidRequest, e.to_string()),
+    };
+    let entry_uuid = match bkp_passkey::store_in_vault(&mut unlocked.vault, None, &record) {
+        Ok(u) => u,
+        Err(e) => return error(ErrorCode::InternalError, e.to_string()),
+    };
+    // Só devolve a credencial ao site depois de persistida; senão a passkey seria perdida.
+    if let Err(e) = save_unlocked(unlocked) {
+        let _ = unlocked.vault.delete_entry(entry_uuid, true);
+        return error(ErrorCode::InternalError, e);
+    }
+    HostResponse::PasskeyCreated { response }
+}
+
+fn passkey_get(
+    unlocked: &mut UnlockedVault,
+    req: &GetAssertionRequest,
+    allow_credential_ids: &[String],
+) -> HostResponse {
+    let mut matches = bkp_passkey::find_in_vault(&unlocked.vault, &req.rp_id, allow_credential_ids);
+    if matches.is_empty() {
+        // `UserCancelled` faz a extensão recorrer ao autenticador nativo do navegador.
+        return error(
+            ErrorCode::UserCancelled,
+            format!("nenhuma passkey para '{}'", req.rp_id),
+        );
+    }
+    let (entry_uuid, mut record) = matches.swap_remove(0);
+    let response = match bkp_passkey::get_assertion(&mut record, req) {
+        Ok(r) => r,
+        Err(e) => return error(ErrorCode::InvalidRequest, e.to_string()),
+    };
+    if let Err(e) = bkp_passkey::update_sign_count_in_vault(&mut unlocked.vault, entry_uuid, &record)
+    {
+        return error(ErrorCode::InternalError, e.to_string());
+    }
+    if let Err(e) = save_unlocked(unlocked) {
+        return error(ErrorCode::InternalError, e);
+    }
+    HostResponse::PasskeyAssertion { response }
 }
 
 #[cfg(test)]
