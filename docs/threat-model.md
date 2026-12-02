@@ -39,6 +39,8 @@
    - Credenciais do servidor ficam no cofre de segredos do SO (desktop) ou cifradas pelo Keystore do Android, sem exigir biometria: sozinhas não abrem o cofre. Se a chave do Keystore for perdida, o perfil precisa ser refeito.
    - O cache offline é o `.kdbx` cifrado (mesma proteção do arquivo original); fica no diretório de dados do app.
    - Cópias conflitantes (`*.sync-conflict-*`) só são absorvidas se abrirem com a mesma chave; depois são renomeadas para `.merged`, não apagadas.
+   - SFTP: a chave do servidor só é aceita depois de confiada explicitamente (impressão digital SHA-256 mostrada ao usuário, como TOFU); nenhuma credencial é enviada antes disso. Se a chave mudar, a conexão é recusada (`HostKeyChanged`) e o usuário deve investigar, não "aceitar de novo" automaticamente. Chaves privadas SSH são tratadas como segredo (mesmas regras das senhas de servidor).
+   - Limitações conhecidas (SFTP): SFTP não tem escrita condicional; há uma janela mínima entre conferir o mtime (resolução de 1 s) e renomear, e edições de mesmo tamanho dentro do mesmo segundo podem passar despercebidas. O motor de sync repete o ciclo e o cofre de qualquer forma é mesclado, não sobrescrito às cegas, mas a janela existe.
    - Limitações conhecidas: sem fixação de certificado nem certificados autoassinados; servidores sem ETag usam `Last-Modified` (janela pequena de corrida); sessão por PIN é recusada para cofres remotos no desktop.
 
 ## Fora de escopo

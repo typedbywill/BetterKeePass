@@ -7,9 +7,11 @@ license.workspace = true
 description = "Backends de armazenamento (arquivo local/Syncthing) e motor de sincronização do BetterKeePass"
 
 [features]
-default = ["webdav"]
+default = ["webdav", "sftp"]
 # Backend WebDAV/Nextcloud (HTTP via attohttpc + rustls; ureq não aceita PROPFIND/MOVE).
 webdav = ["dep:attohttpc", "dep:base64"]
+# Backend SFTP (russh + russh-sftp, Rust puro; `ring` para cruzar com o NDK sem aws-lc).
+sftp = ["dep:russh", "dep:russh-sftp", "dep:tokio"]
 # Servidor WebDAV em memória para testes (usado pelos testes deste e de outros crates).
 testing = ["webdav"]
 
@@ -22,15 +24,25 @@ serde.workspace = true
 serde_json.workspace = true
 attohttpc = { workspace = true, optional = true }
 thiserror.workspace = true
+russh = { workspace = true, optional = true }
+russh-sftp = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "sftp"
+required-features = ["sftp"]
 
 [[test]]
 name = "webdav"
 required-features = ["webdav", "testing"]
 
 [dev-dependencies]
+russh.workspace = true
+russh-sftp.workspace = true
+tokio.workspace = true
 bkp-storage = { path = ".", features = ["testing"] }
 uuid.workspace = true
 base64.workspace = true

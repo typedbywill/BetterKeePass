@@ -16,7 +16,7 @@ path = "src/bin/uniffi_bindgen.rs"
 [dependencies]
 bkp-core.workspace = true
 bkp-passkey.workspace = true
-bkp-storage.workspace = true
+bkp-storage = { workspace = true, features = ["webdav"] }
 keepass.workspace = true
 secrecy.workspace = true
 thiserror.workspace = true

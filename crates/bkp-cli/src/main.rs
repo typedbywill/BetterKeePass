@@ -14,7 +14,8 @@ use bkp_core::{
     generate_password, import_1pux_json, import_bitwarden_json, import_csv,
 };
 use bkp_storage::{
-    Credentials, LocalFile, SyncEngine, SyncReport, SyncStatus, WebDav, WebDavConfig,
+    Credentials, LocalFile, Sftp, SftpAuth, SftpConfig, Storage, StorageError, SyncEngine,
+    SyncReport, SyncStatus, WebDav, WebDavConfig, fetch_host_key,
 };
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use secrecy::{ExposeSecret, SecretString};
@@ -219,11 +220,21 @@ enum Commands {
         /// Cofre local (cópia de trabalho).
         database: PathBuf,
         /// URL completa do `.kdbx` no servidor (WebDAV/Nextcloud).
-        #[arg(long)]
+        #[arg(long, conflicts_with = "sftp")]
         url: Option<String>,
         /// Usuário do servidor (no Nextcloud, use uma senha de aplicativo).
         #[arg(long, requires = "url")]
         username: Option<String>,
+        /// Servidor SFTP: `sftp://usuario@host[:porta]/caminho/Cofre.kdbx` (use `/~/pasta/Cofre.kdbx`
+        /// para um caminho relativo ao diretório inicial). Senha em `BKP_SFTP_PASSWORD` ou prompt.
+        #[arg(long)]
+        sftp: Option<String>,
+        /// Chave privada SSH (senha da chave em `BKP_SFTP_KEY_PASSPHRASE`); sem ela, usa senha.
+        #[arg(long, requires = "sftp")]
+        identity: Option<PathBuf>,
+        /// Impressão digital confiada do servidor (`SHA256:...`); sem ela, pergunta na primeira vez.
+        #[arg(long, requires = "sftp")]
+        host_key: Option<String>,
         /// Permite `http://` fora de localhost (a senha trafega em texto claro!).
         #[arg(long, requires = "url")]
         allow_insecure_http: bool,
@@ -393,9 +404,23 @@ fn main() -> Result<()> {
             database,
             url,
             username,
+            sftp,
+            identity,
+            host_key,
             allow_insecure_http,
             auth,
-        } => cmd_sync(&database, url, username, allow_insecure_http, &auth),
+        } => cmd_sync(
+            &database,
+            &SyncTarget {
+                url,
+                username,
+                sftp,
+                identity,
+                host_key,
+                allow_insecure_http,
+            },
+            &auth,
+        ),
         Commands::Import {
             database,
             input,
@@ -704,13 +729,16 @@ fn cmd_merge(database: &Path, other_database: &Path, auth: &DbAuthArgs) -> Resul
     Ok(())
 }
 
-fn cmd_sync(
-    database: &Path,
+struct SyncTarget {
     url: Option<String>,
     username: Option<String>,
+    sftp: Option<String>,
+    identity: Option<PathBuf>,
+    host_key: Option<String>,
     allow_insecure_http: bool,
-    auth: &DbAuthArgs,
-) -> Result<()> {
+}
+
+fn cmd_sync(database: &Path, target: &SyncTarget, auth: &DbAuthArgs) -> Result<()> {
     let password = read_master_password(auth, false)?;
     let keyfile = auth.key_file.as_deref().map(fs::read).transpose()?;
     let creds = Credentials {
@@ -718,34 +746,115 @@ fn cmd_sync(
         keyfile,
     };
 
-    let Some(url) = url else {
-        // Pasta local (Syncthing etc.): só absorve as cópias conflitantes.
-        let (mut vault, mut engine) = SyncEngine::open(LocalFile::new(database), &creds)?;
-        let report = engine.sync(&mut vault, &creds, false)?;
-        print_sync(&report);
-        return Ok(());
-    };
+    if let Some(url) = &target.sftp {
+        let storage = sftp_storage(url, target)?;
+        return sync_with_remote(storage, database, &creds, auth, password);
+    }
+    if let Some(url) = &target.url {
+        let Some(username) = target.username.clone() else {
+            bail!("--username é obrigatório com --url");
+        };
+        let server_password = match std::env::var("BKP_WEBDAV_PASSWORD") {
+            Ok(p) => SecretString::from(p),
+            Err(_) => SecretString::from(rpassword::prompt_password("Senha do servidor: ")?),
+        };
+        let storage = WebDav::new(&WebDavConfig {
+            url: url.clone(),
+            username,
+            password: server_password,
+            allow_insecure_http: target.allow_insecure_http,
+        })?;
+        return sync_with_remote(storage, database, &creds, auth, password);
+    }
 
-    let Some(username) = username else {
-        bail!("--username é obrigatório com --url");
-    };
-    let server_password = match std::env::var("BKP_WEBDAV_PASSWORD") {
-        Ok(p) => SecretString::from(p),
-        Err(_) => SecretString::from(rpassword::prompt_password("Senha do servidor: ")?),
-    };
-    let remote = WebDav::new(&WebDavConfig {
-        url,
-        username,
-        password: server_password,
-        allow_insecure_http,
-    })?;
+    // Pasta local (Syncthing etc.): só absorve as cópias conflitantes.
+    let (mut vault, mut engine) = SyncEngine::open(LocalFile::new(database), &creds)?;
+    let report = engine.sync(&mut vault, &creds, false)?;
+    print_sync(&report);
+    Ok(())
+}
+
+/// Mescla o cofre local com o do servidor, envia o resultado e atualiza a cópia local.
+fn sync_with_remote<S: Storage>(
+    storage: S,
+    database: &Path,
+    creds: &Credentials,
+    auth: &DbAuthArgs,
+    password: Option<SecretString>,
+) -> Result<()> {
     let mut vault = Vault::open(database, password.clone(), auth.key_file.as_deref())?;
-    let mut engine = SyncEngine::new(remote, None);
-    let report = engine.sync(&mut vault, &creds, true)?;
-    // A cópia local recebe o que veio do servidor.
+    let mut engine = SyncEngine::new(storage, None);
+    let report = engine.sync(&mut vault, creds, true)?;
     vault.save(database, password, auth.key_file.as_deref())?;
     print_sync(&report);
     Ok(())
+}
+
+/// Interpreta `sftp://usuario@host[:porta]/caminho` e resolve a confiança na chave do servidor.
+fn sftp_storage(url: &str, target: &SyncTarget) -> Result<Sftp> {
+    let rest = url
+        .strip_prefix("sftp://")
+        .context("a URL SFTP deve começar com sftp://")?;
+    let (authority, path) = rest
+        .split_once('/')
+        .context("faltou o caminho do arquivo na URL SFTP")?;
+    let (username, hostport) = authority
+        .split_once('@')
+        .context("informe o usuário: sftp://usuario@host/caminho")?;
+    let (host, port) = match hostport.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse::<u16>().context("porta inválida")?),
+        None => (hostport, 22),
+    };
+    let path = path
+        .strip_prefix("~/")
+        .map_or_else(|| format!("/{path}"), str::to_owned);
+
+    let auth = if let Some(key_path) = &target.identity {
+        SftpAuth::Key {
+            private_key: SecretString::from(
+                fs::read_to_string(key_path).context("não foi possível ler a chave")?,
+            ),
+            passphrase: std::env::var("BKP_SFTP_KEY_PASSPHRASE")
+                .ok()
+                .map(SecretString::from),
+        }
+    } else {
+        SftpAuth::Password(match std::env::var("BKP_SFTP_PASSWORD") {
+            Ok(p) => SecretString::from(p),
+            Err(_) => SecretString::from(rpassword::prompt_password("Senha SSH: ")?),
+        })
+    };
+
+    let mut cfg = SftpConfig {
+        host: host.to_owned(),
+        port,
+        username: username.to_owned(),
+        auth,
+        path,
+        host_key: target.host_key.clone(),
+    };
+    if cfg.host_key.is_none() {
+        let fp = fetch_host_key(host, port)?;
+        eprintln!(
+            "A chave do servidor {host}:{port} ainda não é confiável.\nImpressão digital: {fp}"
+        );
+        eprint!("Confiar nesta chave? [s/N] ");
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !matches!(
+            answer.trim().to_lowercase().as_str(),
+            "s" | "sim" | "y" | "yes"
+        ) {
+            bail!("conexão cancelada: chave do servidor não confiada");
+        }
+        eprintln!("Nas próximas vezes use: --host-key {fp}");
+        cfg.host_key = Some(fp);
+    }
+    match Sftp::new(cfg) {
+        Ok(s) => Ok(s),
+        Err(e @ StorageError::InvalidConfig(_)) => bail!("{e}"),
+        Err(e) => Err(e.into()),
+    }
 }
 
 fn print_sync(report: &SyncReport) {

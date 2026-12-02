@@ -54,7 +54,9 @@ bkp-core = { path = "crates/bkp-core", version = "0.1.0" }
 bkp-passkey = { path = "crates/bkp-passkey", version = "0.1.0" }
 bkp-platform = { path = "crates/bkp-platform", version = "0.1.0" }
 bkp-protocol = { path = "crates/bkp-protocol", version = "0.1.0" }
-bkp-storage = { path = "crates/bkp-storage", version = "0.1.0" }
+russh = { version = "0.65", default-features = false, features = ["ring", "flate2", "rsa"] }
+russh-sftp = "4.0"
+bkp-storage = { path = "crates/bkp-storage", version = "0.1.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

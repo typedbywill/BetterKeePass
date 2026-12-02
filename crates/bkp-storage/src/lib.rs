@@ -7,16 +7,20 @@ mod cache;
 mod engine;
 mod error;
 mod local;
-#[cfg(feature = "webdav")]
-mod webdav;
+#[cfg(feature = "sftp")]
+mod sftp;
 /// Servidor WebDAV simulado para testes.
 #[cfg(feature = "testing")]
 pub mod testing;
+#[cfg(feature = "webdav")]
+mod webdav;
 
 pub use cache::{CachedVault, OfflineCache};
 pub use engine::{Credentials, OpenSource, SyncEngine, SyncReport, SyncStatus};
 pub use error::{Result, StorageError};
 pub use local::LocalFile;
+#[cfg(feature = "sftp")]
+pub use sftp::{Sftp, SftpAuth, SftpConfig, fetch_host_key};
 #[cfg(feature = "webdav")]
 pub use webdav::{WebDav, WebDavConfig};
 

@@ -35,6 +35,12 @@ pub enum BkpError {
     /// Usuário ou senha do servidor recusados.
     #[error("credenciais do servidor recusadas")]
     AuthFailed,
+    /// Servidor SSH ainda não confiado: mostre a impressão digital e peça confirmação.
+    #[error("chave do servidor desconhecida: {fingerprint}")]
+    HostKeyUnknown { fingerprint: String },
+    /// A chave do servidor SSH mudou (possível ataque); a conexão foi recusada.
+    #[error("a chave do servidor mudou (esperada {expected}, recebida {found})")]
+    HostKeyChanged { expected: String, found: String },
 }
 
 impl From<bkp_storage::StorageError> for BkpError {
@@ -46,8 +52,12 @@ impl From<bkp_storage::StorageError> for BkpError {
             E::Random(e) => Self::Io { msg: e.to_string() },
             E::Unauthorized => Self::AuthFailed,
             E::InvalidConfig(msg) => Self::InvalidInput { msg },
-            E::TooManyConflicts => Self::Io { msg: err.to_string() },
+            E::TooManyConflicts => Self::Io {
+                msg: err.to_string(),
+            },
             E::Unavailable(msg) => Self::Network { msg },
+            E::HostKeyUnknown { fingerprint } => Self::HostKeyUnknown { fingerprint },
+            E::HostKeyChanged { expected, found } => Self::HostKeyChanged { expected, found },
         }
     }
 }

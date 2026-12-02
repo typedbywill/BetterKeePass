@@ -36,6 +36,24 @@ pub enum StorageError {
     #[error("credenciais recusadas pelo servidor")]
     Unauthorized,
 
+    /// Servidor SSH ainda não confiado: o usuário precisa conferir a impressão digital e aceitá-la.
+    #[error(
+        "chave do servidor desconhecida ({fingerprint}); confira a impressão digital e confie nela"
+    )]
+    HostKeyUnknown {
+        /// Impressão digital SHA-256 apresentada pelo servidor (`SHA256:...`).
+        fingerprint: String,
+    },
+
+    /// A chave do servidor SSH mudou desde que foi confiada (possível ataque *man-in-the-middle*).
+    #[error("a chave do servidor mudou (esperada {expected}, recebida {found}); conexão recusada")]
+    HostKeyChanged {
+        /// Impressão digital confiada anteriormente.
+        expected: String,
+        /// Impressão digital apresentada agora.
+        found: String,
+    },
+
     /// Configuração inválida (URL malformada, `http://` sem permissão etc.).
     #[error("configuração inválida: {0}")]
     InvalidConfig(String),

@@ -45,12 +45,12 @@ BetterKeePass/
 
 Um único motor em Rust (`bkp-storage`) é usado pelo desktop (Tauri), pelo Android (UniFFI) e pela CLI (`bkp sync`).
 
-- **`Storage`**: `revision()` (ETag ou mtime+tamanho), `read()`, `write_if_match()` (concorrência otimista: `If-Match`/`If-None-Match`, 412 vira `Conflict`) e listagem/leitura/arquivamento de cópias conflitantes. Backends: `LocalFile` (pasta local, inclusive gerida pelo Syncthing) e `WebDav` (WebDAV/Nextcloud).
+- **`Storage`**: `revision()` (ETag ou mtime+tamanho), `read()`, `write_if_match()` (concorrência otimista: `If-Match`/`If-None-Match`, 412 vira `Conflict`) e listagem/leitura/arquivamento de cópias conflitantes. Backends: `LocalFile` (pasta local, inclusive gerida pelo Syncthing), `WebDav` (WebDAV/Nextcloud) e `Sftp` (`russh` + `russh-sftp`, Rust puro com `ring`; escrita por arquivo temporário + `posix-rename`; revisão por mtime em segundos + tamanho; chave do servidor confiada explicitamente).
 - **`SyncEngine`**: ciclo idempotente — lê o remoto, abre com a mesma chave, `Vault::merge`, absorve `*.sync-conflict-*` / "conflicted copy" (renomeados para `.merged`) e grava com `write_if_match`; se o remoto mudou no meio, repete (até 5 vezes). Antes de sobrescrever, guarda backups com rotação.
 - **Merge** (`bkp-core::merge`): usa o merge do `keepass` (exclusões via `deleted_objects`, grupos, movimentações, histórico das duas pontas); cofres sem raiz em comum caem em um merge por UUID.
 - **Cache offline** (`OfflineCache`): cópia `.kdbx` (já cifrada) + `state.json` com a última revisão e o sinal `dirty`. Sem rede, o cofre abre do cache; as edições ficam marcadas e são enviadas na reconexão.
 - **Gatilhos**: ao abrir, após salvar, polling (desktop: arquivo a cada 3 s, remoto a cada ~30 s) e botão "Sincronizar". No Android: ao salvar, ao voltar ao app e pelo botão; cópias do Syncthing via pasta SAF escolhida pelo usuário. Cofres remotos usam o URI sintético `bkp-remote://<perfil>`.
 - **Credenciais do servidor**: desktop no cofre de segredos do SO (`keyring`); Android cifradas com chave AES-GCM do Keystore (`ServerSecretCipher`). Nunca ficam na configuração em texto claro.
-- **CLI**: `bkp sync <cofre>` absorve conflitos locais; `bkp sync <cofre> --url <https://…/Cofre.kdbx> --username <u>` mescla com o servidor (senha em `BKP_WEBDAV_PASSWORD` ou prompt).
+- **CLI**: `bkp sync <cofre>` absorve conflitos locais; `bkp sync <cofre> --url <https://…/Cofre.kdbx> --username <u>` mescla com o servidor (senha em `BKP_WEBDAV_PASSWORD` ou prompt); `--sftp sftp://usuario@host[:porta]/caminho/Cofre.kdbx` faz o mesmo por SFTP (`--identity` para chave, `--host-key SHA256:…` para fixar a chave do servidor; sem ele, pergunta na primeira vez).
 
-Pendente: backend SFTP, polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
+Pendente: SFTP nas telas do desktop e do Android (o backend e a CLI já existem), polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
