@@ -199,6 +199,7 @@ dependencies = [
  "bkp-passkey",
  "bkp-platform",
  "bkp-protocol",
+ "bkp-storage",
  "chacha20poly1305",
  "getrandom 0.4.3",
  "rust-argon2",
@@ -307,6 +308,17 @@ dependencies = [
  "snow",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "bkp-storage"
+version = "0.1.0"
+dependencies = [
+ "bkp-core",
+ "getrandom 0.4.3",
+ "secrecy",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

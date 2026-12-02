@@ -81,6 +81,33 @@ export function App() {
     };
   }, [setUnlocked]);
 
+  // O arquivo foi alterado por fora (ex.: Syncthing) e mesclado na sessão: recarrega as listas.
+  useEffect(() => {
+    const unlisteners: Array<() => void> = [];
+    let active = true;
+    const keep = (fn: () => void) => {
+      if (active) unlisteners.push(fn);
+      else fn();
+    };
+    void api
+      .onVaultSynced(() => {
+        for (const key of ['entries', 'group-tree', 'entry-details', 'entry-history', 'health-report']) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+        pushToast({ kind: 'info', title: t.syncMergedToast });
+      })
+      .then(keep);
+    void api
+      .onVaultSyncError((message) => {
+        pushToast({ kind: 'warning', title: t.syncErrorToast, description: message });
+      })
+      .then(keep);
+    return () => {
+      active = false;
+      unlisteners.forEach((fn) => fn());
+    };
+  }, [queryClient, pushToast, t]);
+
   const configQuery = useQuery({
     queryKey: ['app-config'],
     queryFn: () => api.getConfig(),

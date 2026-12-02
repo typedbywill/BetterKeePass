@@ -1,0 +1,20 @@
+[package]
+name = "bkp-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Backends de armazenamento (arquivo local/Syncthing) e motor de sincronização do BetterKeePass"
+
+[dependencies]
+bkp-core.workspace = true
+getrandom.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

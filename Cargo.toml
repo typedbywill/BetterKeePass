@@ -8,6 +8,7 @@ members = [
     "crates/bkp-platform",
     "crates/bkp-proxy",
     "crates/bkp-ffi",
+    "crates/bkp-storage",
 ]
 exclude = ["fuzz", "apps/desktop/src-tauri"]
 
@@ -30,7 +31,7 @@ coset = "0.4"
 csv = "1.4"
 ed25519-dalek = { version = "2", features = ["rand_core", "pkcs8"] }
 getrandom = { version = "0.4", features = ["std"] }
-keepass = { version = "0.17", features = ["save_kdbx4", "totp"] }
+keepass = { version = "0.17", features = ["save_kdbx4", "totp", "_merge"] }
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8", "pem"] }
 pkcs8 = { version = "0.10", features = ["pem"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
@@ -52,6 +53,7 @@ bkp-core = { path = "crates/bkp-core", version = "0.1.0" }
 bkp-passkey = { path = "crates/bkp-passkey", version = "0.1.0" }
 bkp-platform = { path = "crates/bkp-platform", version = "0.1.0" }
 bkp-protocol = { path = "crates/bkp-protocol", version = "0.1.0" }
+bkp-storage = { path = "crates/bkp-storage", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

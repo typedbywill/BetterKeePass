@@ -315,7 +315,7 @@ fn health_merge_and_import_export_work() {
     let onepux = r#"{"accounts":[{"vaults":[{"attrs":{"name":"1P"},"items":[{"overview":{"title":"AWS","url":"https://aws.amazon.com","tags":["cloud"]},"details":{"loginFields":[{"designation":"username","value":"root"},{"designation":"password","value":"pw2"}]}}]}]}]}"#;
     assert_eq!(import_1pux_json(&mut v2, onepux).unwrap().imported, 1);
 
-    let merge_rep = v1.merge(&v2);
+    let merge_rep = v1.merge(&v2).unwrap();
     assert_eq!(merge_rep.added, 3);
     let exported = export_csv(&v1).unwrap();
     assert!(exported.contains("Proton"));

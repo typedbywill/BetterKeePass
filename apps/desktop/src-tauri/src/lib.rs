@@ -17,6 +17,7 @@ use bkp_core::{
 };
 use bkp_platform::ClipboardManager;
 use bkp_protocol::PairedBrowser;
+use bkp_storage::{Credentials, LocalFile, Revision, Storage, SyncEngine, SyncReport, SyncStatus};
 use chacha20poly1305::{
     ChaCha20Poly1305, KeyInit, Nonce,
     aead::{Aead, Payload},
@@ -40,6 +41,151 @@ struct UnlockedVault {
     keyfile: Option<PathBuf>,
     last_activity: Instant,
     keep_open: bool,
+    /// Motor de sincronização do arquivo (detecta alterações externas, ex.: Syncthing).
+    engine: SyncEngine<LocalFile>,
+    /// Há alterações locais ainda não gravadas no arquivo (ex.: a gravação falhou).
+    dirty: bool,
+}
+
+impl UnlockedVault {
+    /// `last_rev` é a revisão do arquivo lida ANTES de abrir o cofre (`None` se o arquivo é novo).
+    fn new(
+        vault: Vault,
+        path: PathBuf,
+        master_password: Option<SecretString>,
+        keyfile: Option<PathBuf>,
+        keep_open: bool,
+        last_rev: Option<Revision>,
+    ) -> Self {
+        let engine = SyncEngine::new(LocalFile::new(&path), last_rev)
+            .with_backups(backup_dir_for(&path), 10);
+        Self {
+            vault,
+            path,
+            master_password,
+            keyfile,
+            last_activity: Instant::now(),
+            keep_open,
+            engine,
+            dirty: false,
+        }
+    }
+
+    fn credentials(&self) -> Result<Credentials, String> {
+        let keyfile = self
+            .keyfile
+            .as_ref()
+            .map(fs::read)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        Ok(Credentials {
+            password: self.master_password.clone(),
+            keyfile,
+        })
+    }
+
+    /// Grava as alterações locais: mescla com o que mudou no arquivo por fora e só então escreve.
+    fn persist(&mut self) -> Result<SyncReport, String> {
+        self.sync(true)
+    }
+
+    fn sync(&mut self, dirty: bool) -> Result<SyncReport, String> {
+        let creds = self.credentials()?;
+        let dirty = dirty || self.dirty;
+        self.dirty = dirty;
+        let report = self
+            .engine
+            .sync(&mut self.vault, &creds, dirty)
+            .map_err(|e| e.to_string())?;
+        self.dirty = false;
+        notify_if_merged(&report);
+        Ok(report)
+    }
+}
+
+/// Pasta com as últimas versões do arquivo antes de cada sobrescrita (`<dados>/backups/<hash>`).
+fn backup_dir_for(path: &Path) -> PathBuf {
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "vault".to_owned());
+    session_data_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("backups")
+        .join(name)
+}
+
+static APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct SyncReportDto {
+    status: &'static str,
+    added: usize,
+    updated: usize,
+    deleted: usize,
+    moved: usize,
+    siblings_merged: usize,
+}
+
+impl From<&SyncReport> for SyncReportDto {
+    fn from(r: &SyncReport) -> Self {
+        Self {
+            status: match r.status {
+                SyncStatus::UpToDate => "upToDate",
+                SyncStatus::Pulled => "pulled",
+                SyncStatus::Pushed => "pushed",
+            },
+            added: r.merge.added,
+            updated: r.merge.updated,
+            deleted: r.merge.deleted,
+            moved: r.merge.moved,
+            siblings_merged: r.siblings_merged,
+        }
+    }
+}
+
+/// Intervalo de verificação do arquivo (um `stat` por ciclo, barato).
+const SYNC_POLL_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Vigia o arquivo do cofre: quando o Syncthing (ou outro app) o altera, mescla na sessão aberta.
+/// Não conta como atividade do usuário, então não adia o bloqueio automático.
+fn spawn_sync_poller(session: Arc<Mutex<Option<UnlockedVault>>>, app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut last_error = String::new();
+        loop {
+            std::thread::sleep(SYNC_POLL_INTERVAL);
+            let outcome = {
+                let Ok(mut guard) = session.lock() else { continue };
+                let Some(unlocked) = guard.as_mut() else {
+                    last_error.clear();
+                    continue;
+                };
+                match unlocked.engine.needs_sync() {
+                    Ok(true) => Some(unlocked.sync(false)),
+                    Ok(false) => None,
+                    Err(e) => Some(Err(e.to_string())),
+                }
+            };
+            match outcome {
+                Some(Err(e)) if e != last_error => {
+                    let _ = app.emit("vault-sync-error", e.clone());
+                    last_error = e;
+                }
+                Some(Ok(_)) | None => last_error.clear(),
+                Some(Err(_)) => {}
+            }
+        }
+    });
+}
+
+/// Avisa a interface quando um sync trouxe novidades de fora (para recarregar a lista).
+fn notify_if_merged(report: &SyncReport) {
+    if (report.merge.changed() || report.siblings_merged > 0)
+        && let Some(app) = APP_HANDLE.get()
+    {
+        let _ = app.emit("vault-synced", SyncReportDto::from(report));
+    }
 }
 
 struct AppState {
@@ -370,16 +516,19 @@ async fn open_vault(
     let pb = PathBuf::from(&path);
     let kf = keyfile.map(PathBuf::from);
     let secret = (!password.is_empty()).then(|| SecretString::from(password));
-    let vault = {
+    let (vault, last_rev) = {
         let pb_clone = pb.clone();
         let kf_clone = kf.clone();
         let secret_clone = secret.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            Vault::open(&pb_clone, secret_clone, kf_clone.as_deref())
+        tauri::async_runtime::spawn_blocking(move || -> Result<(Vault, Option<Revision>), String> {
+            // Revisão lida antes do conteúdo: se o arquivo mudar no meio, o próximo sync detecta.
+            let rev = LocalFile::new(&pb_clone).revision().map_err(|e| e.to_string())?;
+            let vault = Vault::open(&pb_clone, secret_clone, kf_clone.as_deref())
+                .map_err(|e| e.to_string())?;
+            Ok((vault, rev))
         })
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??
     };
 
     if let Some(existing) = read_pin_session_file()
@@ -392,15 +541,24 @@ async fn open_vault(
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault {
+    *guard = Some(UnlockedVault::new(
         vault,
-        path: pb,
-        master_password: secret,
-        keyfile: kf,
-        last_activity: Instant::now(),
-        keep_open: keep_open.unwrap_or(false),
-    });
+        pb,
+        secret,
+        kf,
+        keep_open.unwrap_or(false),
+        last_rev,
+    ));
     Ok(())
+}
+
+/// Sincroniza agora com o arquivo (traz o que mudou por fora, ex.: Syncthing, e regrava se preciso).
+#[tauri::command(async)]
+fn sync_now(state: State<'_, AppState>) -> Result<SyncReportDto, String> {
+    with_vault_mut(&state, |u| {
+        let report = u.sync(false)?;
+        Ok(SyncReportDto::from(&report))
+    })
 }
 
 #[tauri::command]
@@ -413,15 +571,16 @@ async fn create_vault(
 ) -> Result<(), String> {
     let pb = PathBuf::from(&path);
     let secret = Some(SecretString::from(password));
-    let vault = {
+    let (vault, last_rev) = {
         let pb_clone = pb.clone();
         let secret_clone = secret.clone();
-        tauri::async_runtime::spawn_blocking(move || -> Result<Vault, String> {
+        tauri::async_runtime::spawn_blocking(move || -> Result<(Vault, Option<Revision>), String> {
             let vault = Vault::create(name.as_deref());
             vault
                 .save(&pb_clone, secret_clone, None)
                 .map_err(|e| e.to_string())?;
-            Ok(vault)
+            let rev = LocalFile::new(&pb_clone).revision().map_err(|e| e.to_string())?;
+            Ok((vault, rev))
         })
         .await
         .map_err(|e| e.to_string())??
@@ -433,14 +592,14 @@ async fn create_vault(
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault {
+    *guard = Some(UnlockedVault::new(
         vault,
-        path: pb,
-        master_password: secret,
-        keyfile: None,
-        last_activity: Instant::now(),
-        keep_open: keep_open.unwrap_or(false),
-    });
+        pb,
+        secret,
+        None,
+        keep_open.unwrap_or(false),
+        last_rev,
+    ));
     Ok(())
 }
 
@@ -553,30 +712,33 @@ async fn unlock_with_pin(state: State<'_, AppState>, pin: String) -> Result<Stri
     let pb = PathBuf::from(&payload.path);
     let kf = payload.keyfile.as_deref().map(PathBuf::from);
     let secret = (!payload.password.is_empty()).then(|| SecretString::from(payload.password));
-    let vault = {
+    let (vault, last_rev) = {
         let pb_clone = pb.clone();
         let kf_clone = kf.clone();
         let secret_clone = secret.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            Vault::open(&pb_clone, secret_clone, kf_clone.as_deref())
+        tauri::async_runtime::spawn_blocking(move || -> Result<(Vault, Option<Revision>), String> {
+            // Revisão lida antes do conteúdo: se o arquivo mudar no meio, o próximo sync detecta.
+            let rev = LocalFile::new(&pb_clone).revision().map_err(|e| e.to_string())?;
+            let vault = Vault::open(&pb_clone, secret_clone, kf_clone.as_deref())
+                .map_err(|e| e.to_string())?;
+            Ok((vault, rev))
         })
         .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??
     };
 
     let mut guard = state
         .session
         .lock()
         .map_err(|_| "falha ao armazenar cofre".to_owned())?;
-    *guard = Some(UnlockedVault {
+    *guard = Some(UnlockedVault::new(
         vault,
-        path: pb,
-        master_password: secret,
-        keyfile: kf,
-        last_activity: Instant::now(),
-        keep_open: payload.keep_open,
-    });
+        pb,
+        secret,
+        kf,
+        payload.keep_open,
+        last_rev,
+    ));
     Ok(payload.path)
 }
 
@@ -697,9 +859,7 @@ fn add_entry_attachment(
         u.vault
             .add_attachment(parsed, &clean_name, bytes)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -730,9 +890,7 @@ fn remove_entry_attachment(
         u.vault
             .remove_attachment(parsed, &name)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -843,9 +1001,7 @@ fn add_entry(state: State<'_, AppState>, payload: NewEntryPayload) -> Result<Str
                 .set_entry_builtin_icon(uuid, icon_id)
                 .map_err(|e| e.to_string())?;
         }
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())?;
+        u.persist().map(|_| ())?;
         Ok(uuid.to_string())
     })
 }
@@ -897,9 +1053,7 @@ fn update_entry(
                 .set_entry_builtin_icon(parsed, icon_id)
                 .map_err(|e| e.to_string())?;
         }
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -910,9 +1064,7 @@ fn restore_history(state: State<'_, AppState>, uuid: String, index: usize) -> Re
         u.vault
             .restore_history(parsed, index)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -923,9 +1075,7 @@ fn delete_entry(state: State<'_, AppState>, uuid: String, permanent: bool) -> Re
         u.vault
             .delete_entry(parsed, permanent)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -936,9 +1086,7 @@ fn move_entry(state: State<'_, AppState>, uuid: String, group_path: String) -> R
         u.vault
             .move_entry(parsed, Some(&group_path))
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -964,9 +1112,7 @@ fn create_group(state: State<'_, AppState>, group_path: String) -> Result<String
             .vault
             .create_group(&group_path)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())?;
+        u.persist().map(|_| ())?;
         Ok(uuid.to_string())
     })
 }
@@ -981,9 +1127,7 @@ fn set_group_icon(
         u.vault
             .set_group_icon(&group_path, icon_id)
             .map_err(|e| e.to_string())?;
-        u.vault
-            .save(&u.path, u.master_password.clone(), u.keyfile.as_deref())
-            .map_err(|e| e.to_string())
+        u.persist().map(|_| ())
     })
 }
 
@@ -1344,6 +1488,7 @@ pub fn run() {
     let watcher_session = Arc::clone(&session);
     let watcher_config = Arc::clone(&config);
     let ipc_session = Arc::clone(&session);
+    let sync_session = Arc::clone(&session);
 
     let state = AppState {
         session,
@@ -1361,6 +1506,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {
+            let _ = APP_HANDLE.set(app.handle().clone());
+            spawn_sync_poller(Arc::clone(&sync_session), app.handle().clone());
             let emit_handle = app.handle().clone();
             ipc::spawn(ipc::IpcContext {
                 session: ipc_session,
@@ -1400,6 +1547,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            sync_now,
             open_vault,
             create_vault,
             get_pin_session_status,

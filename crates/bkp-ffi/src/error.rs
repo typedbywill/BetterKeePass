@@ -52,6 +52,7 @@ impl From<CoreError> for BkpError {
             CoreError::AmbiguousEntry(msg) | CoreError::InvalidInput(msg) => {
                 Self::InvalidInput { msg }
             }
+            CoreError::Merge(e) => Self::Corrupt { msg: e.to_string() },
             CoreError::Totp(e) => Self::InvalidInput { msg: e.to_string() },
             CoreError::Random(e) => Self::Io { msg: e.to_string() },
             CoreError::Csv(e) => Self::Corrupt { msg: e.to_string() },

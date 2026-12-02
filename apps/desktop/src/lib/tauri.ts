@@ -17,6 +17,19 @@ export interface EntrySummary {
   hasNotes?: boolean;
 }
 
+export interface SyncReport {
+  status: 'upToDate' | 'pulled' | 'pushed';
+  added: number;
+  updated: number;
+  deleted: number;
+  moved: number;
+  siblingsMerged: number;
+}
+
+export function syncReportChanged(r: SyncReport): boolean {
+  return r.added + r.updated + r.deleted + r.moved + r.siblingsMerged > 0;
+}
+
 export interface GroupNode {
   uuid: string;
   name: string;
@@ -436,6 +449,24 @@ export const api = {
     if (hasTauri()) {
       await invoke('lock_vault');
     }
+  },
+  async syncNow(): Promise<SyncReport> {
+    if (hasTauri()) {
+      return invoke<SyncReport>('sync_now');
+    }
+    return { status: 'upToDate', added: 0, updated: 0, deleted: 0, moved: 0, siblingsMerged: 0 };
+  },
+  async onVaultSynced(callback: (report: SyncReport) => void): Promise<() => void> {
+    if (hasTauri()) {
+      return listen<SyncReport>('vault-synced', (e) => callback(e.payload));
+    }
+    return () => {};
+  },
+  async onVaultSyncError(callback: (message: string) => void): Promise<() => void> {
+    if (hasTauri()) {
+      return listen<string>('vault-sync-error', (e) => callback(e.payload));
+    }
+    return () => {};
   },
   async onVaultLocked(callback: () => void): Promise<() => void> {
     if (hasTauri()) {

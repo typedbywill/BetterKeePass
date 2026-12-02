@@ -274,7 +274,7 @@ impl VaultHandle {
         let secret_pw = password.filter(|p| !p.is_empty()).map(SecretString::from);
         let kf = keyfile_bytes.filter(|b| !b.is_empty());
         let other = Vault::open_from_bytes(&other_bytes, secret_pw, kf.as_deref())?;
-        self.with_session_mut(|s| Ok(MergeReportDto::from(s.vault.merge(&other))))
+        self.with_session_mut(|s| Ok(MergeReportDto::from(s.vault.merge(&other)?)))
     }
 
     /// Busca entradas compatíveis com um domínio web ou nome de pacote Android (para Autofill).

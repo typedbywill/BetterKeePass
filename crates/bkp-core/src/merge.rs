@@ -1,12 +1,23 @@
 //! Mesclagem determinística de dois cofres `.kdbx` por UUID e timestamp.
+//!
+//! Usa o algoritmo do crate `keepass` (compatível com KeePass2/KeePassXC): entradas e grupos são
+//! casados por UUID, a revisão mais antiga vai para o histórico, exclusões (`DeletedObjects`) e
+//! movimentações são propagadas nos dois sentidos.
 
 use std::collections::HashMap;
 
-use keepass::db::{Entry, EntryId, GroupId};
+use keepass::db::{
+    Entry, EntryId, GroupId,
+    merge::{MergeEventTarget, MergeEventType},
+};
 use serde::{Deserialize, Serialize};
+
 use uuid::Uuid;
 
-use crate::vault::{Vault, group_path_of};
+use crate::{
+    error::Result,
+    vault::{Vault, group_path_of},
+};
 
 /// Resumo das alterações aplicadas durante uma operação de merge.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,13 +27,49 @@ pub struct MergeReport {
     pub added: usize,
     /// Entradas atualizadas com versão mais recente (versão anterior salva no histórico).
     pub updated: usize,
-    /// Entradas que já estavam idênticas ou mais recentes localmente.
+    /// Entradas removidas porque foram excluídas no outro cofre depois da última edição local.
+    pub deleted: usize,
+    /// Entradas ou grupos movidos para outro grupo.
+    pub moved: usize,
+    /// Entradas do cofre remoto que já estavam idênticas ou mais recentes localmente.
     pub unchanged: usize,
 }
 
+impl MergeReport {
+    /// Retorna `true` se o merge alterou o cofre local.
+    #[must_use]
+    pub fn changed(&self) -> bool {
+        self.added + self.updated + self.deleted + self.moved > 0
+    }
+}
+
 impl Vault {
-    /// Mescla entradas de `other` neste cofre preservando a revisão mais recente por UUID.
-    pub fn merge(&mut self, other: &Self) -> MergeReport {
+    /// Mescla `other` neste cofre preservando a revisão mais recente por UUID.
+    pub fn merge(&mut self, other: &Self) -> Result<MergeReport> {
+        // O merge do `keepass` assume duas versões do MESMO cofre (mesma raiz). Para cofres sem
+        // relação (ex.: importar outro arquivo), cai no merge simples por entrada.
+        if self.db.root().id() != other.db.root().id() {
+            return Ok(self.merge_unrelated(other));
+        }
+        let log = self.db.merge(&other.db)?;
+
+        let mut report = MergeReport::default();
+        for event in &log.events {
+            let is_entry = matches!(event.target, MergeEventTarget::Entry(_));
+            match event.event_type {
+                MergeEventType::Created if is_entry => report.added += 1,
+                MergeEventType::Updated if is_entry => report.updated += 1,
+                MergeEventType::Deleted if is_entry => report.deleted += 1,
+                MergeEventType::LocationUpdated => report.moved += 1,
+                _ => {}
+            }
+        }
+        let remote_entries = other.db.iter_all_entries().count();
+        report.unchanged = remote_entries.saturating_sub(report.added + report.updated);
+        Ok(report)
+    }
+
+    fn merge_unrelated(&mut self, other: &Self) -> MergeReport {
         let mut report = MergeReport::default();
         let other_entries: Vec<(Uuid, String, Entry)> = other
             .db

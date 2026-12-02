@@ -456,25 +456,14 @@ fn save_login(
         Ok(u) => u,
         Err(e) => return error(ErrorCode::InternalError, e.to_string()),
     };
-    if let Err(e) = unlocked.vault.save(
-        &unlocked.path,
-        unlocked.master_password.clone(),
-        unlocked.keyfile.as_deref(),
-    ) {
-        return error(ErrorCode::InternalError, e.to_string());
+    if let Err(e) = unlocked.persist() {
+        return error(ErrorCode::InternalError, e);
     }
     HostResponse::LoginSaved { entry_uuid: uuid }
 }
 
-fn save_unlocked(unlocked: &UnlockedVault) -> Result<(), String> {
-    unlocked
-        .vault
-        .save(
-            &unlocked.path,
-            unlocked.master_password.clone(),
-            unlocked.keyfile.as_deref(),
-        )
-        .map_err(|e| e.to_string())
+fn save_unlocked(unlocked: &mut UnlockedVault) -> Result<(), String> {
+    unlocked.persist().map(|_| ())
 }
 
 fn passkey_create(unlocked: &mut UnlockedVault, req: &CreateCredentialRequest) -> HostResponse {

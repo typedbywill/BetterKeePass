@@ -36,7 +36,7 @@ pub fn sync_with_file(
     plan: SyncPlan,
 ) -> Result<SyncOutcome> {
     let remote = Vault::open(remote_path, password.clone(), keyfile)?;
-    let report = local.merge(&remote);
+    let report = local.merge(&remote)?;
 
     let remote_updated = if matches!(plan, SyncPlan::Bidirectional) {
         local.save(remote_path, password, keyfile)?;

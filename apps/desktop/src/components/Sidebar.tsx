@@ -15,6 +15,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Sun,
@@ -24,7 +25,7 @@ import { BrandIcon } from './BrandIcon';
 import type { Translations } from '../i18n/pt-BR';
 import { cn } from '../lib/cn';
 import { getKeepassIcon } from '../lib/keepassIcons';
-import { api, type GroupNode } from '../lib/tauri';
+import { api, syncReportChanged, type GroupNode } from '../lib/tauri';
 import { useUiStore, type ThemeMode } from '../store/ui';
 import { Dialog, IconButton, Kbd, SegmentedControl, Tooltip } from '../ui';
 
@@ -443,6 +444,18 @@ export function Sidebar({
     pushToast({ kind: 'success', title: t.groupCreatedToast });
   }
 
+  async function handleSyncNow() {
+    try {
+      const report = await api.syncNow();
+      // Quando houve mudanças o próprio evento `vault-synced` recarrega a lista e avisa.
+      if (!syncReportChanged(report)) {
+        pushToast({ kind: 'success', title: t.syncUpToDateToast });
+      }
+    } catch (e) {
+      pushToast({ kind: 'warning', title: t.syncErrorToast, description: String(e) });
+    }
+  }
+
   async function handleLock() {
     await api.lockVault();
     setUnlocked(false);
@@ -619,6 +632,13 @@ export function Sidebar({
           icon={<Settings className="h-4 w-4" aria-hidden="true" />}
           label={t.settings}
           onClick={() => setActiveView('settings')}
+        />
+        <NavRow
+          active={false}
+          collapsed={sidebarCollapsed}
+          icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+          label={t.syncNow}
+          onClick={() => void handleSyncNow()}
         />
         <div className={cn('flex gap-1', sidebarCollapsed ? 'flex-col' : 'items-center')}>
           <div className="flex-1">

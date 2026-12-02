@@ -40,6 +40,10 @@ pub enum CoreError {
     #[error("erro de TOML: {0}")]
     Toml(#[from] toml::de::Error),
 
+    /// Falha ao mesclar dois cofres.
+    #[error("falha ao mesclar cofres: {0}")]
+    Merge(#[from] keepass::db::merge::MergeError),
+
     /// Nenhuma senha ou arquivo-chave foi informado.
     #[error("nenhuma credencial fornecida: informe senha e/ou arquivo-chave")]
     EmptyKey,

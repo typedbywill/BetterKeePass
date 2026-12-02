@@ -668,11 +668,11 @@ fn cmd_merge(database: &Path, other_database: &Path, auth: &DbAuthArgs) -> Resul
     let password = read_master_password(auth, false)?;
     let mut vault = Vault::open(database, password.clone(), auth.key_file.as_deref())?;
     let other = Vault::open(other_database, password.clone(), auth.key_file.as_deref())?;
-    let report = vault.merge(&other);
+    let report = vault.merge(&other)?;
     vault.save(database, password, auth.key_file.as_deref())?;
     println!(
-        "Merge concluído: {} adicionadas, {} atualizadas, {} inalteradas",
-        report.added, report.updated, report.unchanged
+        "Merge concluído: {} adicionadas, {} atualizadas, {} removidas, {} movidas, {} inalteradas",
+        report.added, report.updated, report.deleted, report.moved, report.unchanged
     );
     Ok(())
 }

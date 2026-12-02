@@ -320,6 +320,14 @@ impl Vault {
         Ok(())
     }
 
+    /// Remove a entrada e registra o tombstone (`DeletedObjects`) para que a exclusão se propague no merge.
+    fn remove_entry_tracked(&mut self, id: EntryId) {
+        self.db.deleted_objects.insert(id.uuid(), Some(Times::now()));
+        if let Some(entry) = self.db.entry_mut(id) {
+            entry.remove();
+        }
+    }
+
     /// Remove um grupo (exceto a raiz) e todo o seu conteúdo.
     pub fn delete_group(&mut self, group_path: &str) -> Result<()> {
         let segments = normalize_group_segments(Some(group_path));
@@ -329,6 +337,19 @@ impl Vault {
             ));
         }
         let group_id = self.resolve_group_id(&segments)?;
+        // Registra tombstones de tudo que será removido, para a exclusão propagar no merge.
+        let mut tombstones: Vec<Uuid> = Vec::new();
+        {
+            let root = self
+                .db
+                .group(group_id)
+                .ok_or_else(|| CoreError::GroupNotFound(segments.join("/")))?;
+            collect_group_uuids(&root, &mut tombstones);
+        }
+        let now = Times::now();
+        for uuid in tombstones {
+            self.db.deleted_objects.insert(uuid, Some(now));
+        }
         let group = self
             .db
             .group_mut(group_id)
@@ -567,9 +588,7 @@ impl Vault {
         }
 
         if permanent {
-            if let Some(entry) = self.db.entry_mut(entry_id) {
-                entry.remove();
-            }
+            self.remove_entry_tracked(entry_id);
             return Ok(());
         }
 
@@ -577,9 +596,7 @@ impl Vault {
         if let Some(entry) = self.db.entry(entry_id)
             && entry.parent().id() == recycle_bin_id
         {
-            if let Some(entry_mut) = self.db.entry_mut(entry_id) {
-                entry_mut.remove();
-            }
+            self.remove_entry_tracked(entry_id);
             return Ok(());
         }
 
@@ -662,9 +679,7 @@ impl Vault {
             .unwrap_or_default();
         let count = entry_ids.len();
         for id in entry_ids {
-            if let Some(entry) = self.db.entry_mut(id) {
-                entry.remove();
-            }
+            self.remove_entry_tracked(id);
         }
         count
     }
@@ -987,5 +1002,14 @@ pub fn format_value_mask(value: &Value<String>, reveal: bool) -> String {
         "[protegido]".to_owned()
     } else {
         value.get().clone()
+    }
+}
+
+/// Coleta os UUIDs do grupo, de seus subgrupos e de todas as entradas contidas.
+fn collect_group_uuids(group: &GroupRef<'_>, out: &mut Vec<Uuid>) {
+    out.push(group.id().uuid());
+    out.extend(group.entries().map(|e| e.id().uuid()));
+    for sub in group.groups() {
+        collect_group_uuids(&sub, out);
     }
 }

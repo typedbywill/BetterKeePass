@@ -1,0 +1,30 @@
+//! Erros do `bkp-storage`.
+
+use thiserror::Error;
+
+/// Resultado padrão do crate.
+pub type Result<T> = std::result::Result<T, StorageError>;
+
+/// Erros de armazenamento e sincronização.
+#[derive(Debug, Error)]
+pub enum StorageError {
+    /// Erro de E/S.
+    #[error("erro de E/S: {0}")]
+    Io(#[from] std::io::Error),
+
+    /// Erro do núcleo (abrir, salvar ou mesclar o cofre).
+    #[error(transparent)]
+    Core(#[from] bkp_core::CoreError),
+
+    /// Falha de entropia ao criar arquivo temporário.
+    #[error("falha ao obter entropia do sistema: {0}")]
+    Random(#[from] getrandom::Error),
+
+    /// O arquivo continuou mudando durante todas as tentativas de sincronização.
+    #[error("o arquivo remoto continua sendo alterado; tente sincronizar novamente")]
+    TooManyConflicts,
+
+    /// Backend indisponível (rede, servidor, permissão).
+    #[error("armazenamento indisponível: {0}")]
+    Unavailable(String),
+}
