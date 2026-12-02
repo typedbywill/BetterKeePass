@@ -37,9 +37,18 @@ export interface RemoteProfile {
   username: string;
   allowInsecureHttp: boolean;
   rememberPassword: boolean;
+  kind: RemoteKind;
+  host: string;
+  port: number;
+  path: string;
+  authMethod: 'password' | 'key';
+  keyPath?: string | null;
+  hostKey?: string | null;
   /** Há senha do servidor guardada no sistema (não precisa digitar ao abrir). */
   hasStoredPassword: boolean;
 }
+
+export type RemoteKind = 'webdav' | 'sftp';
 
 export interface RemoteProfileInput {
   id?: string;
@@ -48,7 +57,15 @@ export interface RemoteProfileInput {
   username: string;
   allowInsecureHttp: boolean;
   rememberPassword: boolean;
+  /** Senha do servidor ou, no SFTP com chave, a senha da chave. */
   password?: string;
+  kind: RemoteKind;
+  host?: string;
+  port?: number;
+  path?: string;
+  authMethod?: 'password' | 'key';
+  keyPath?: string;
+  hostKey?: string;
 }
 
 export interface GroupNode {
@@ -477,20 +494,26 @@ export const api = {
   },
   async saveRemoteProfile(input: RemoteProfileInput): Promise<RemoteProfile> {
     if (hasTauri()) return invoke<RemoteProfile>('save_remote_profile', { input });
-    return { ...input, id: input.id ?? 'mock', hasStoredPassword: input.rememberPassword };
+    return {
+      ...input,
+      id: input.id ?? 'mock',
+      host: input.host ?? '',
+      port: input.port ?? 22,
+      path: input.path ?? '',
+      authMethod: input.authMethod ?? 'password',
+      hasStoredPassword: input.rememberPassword,
+    };
   },
   async deleteRemoteProfile(id: string): Promise<void> {
     if (hasTauri()) await invoke('delete_remote_profile', { id });
   },
-  async testRemoteConnection(
-    url: string,
-    username: string,
-    password: string,
-    allowInsecureHttp: boolean,
-  ): Promise<void> {
-    if (hasTauri()) {
-      await invoke('test_remote_connection', { url, username, password, allowInsecureHttp });
-    }
+  async testRemoteConnection(input: RemoteProfileInput): Promise<void> {
+    if (hasTauri()) await invoke('test_remote_connection', { input });
+  },
+  /** Impressão digital (`SHA256:...`) apresentada pelo servidor SSH, para o usuário conferir. */
+  async fetchSftpHostKey(host: string, port: number): Promise<string> {
+    if (hasTauri()) return invoke<string>('fetch_sftp_host_key', { host, port });
+    return 'SHA256:mock';
   },
   /** Devolve `true` se abriu a partir da cópia local (servidor indisponível). */
   async openRemoteVault(args: {

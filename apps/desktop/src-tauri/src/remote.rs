@@ -2,7 +2,10 @@
 
 use std::{fs, path::PathBuf};
 
-use bkp_storage::{Credentials, OfflineCache, OpenSource, Storage, SyncEngine, WebDav, WebDavConfig};
+use bkp_storage::{
+    Credentials, OfflineCache, OpenSource, Sftp, SftpAuth, SftpConfig, Storage, SyncEngine, WebDav,
+    WebDavConfig, fetch_host_key,
+};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -24,6 +27,35 @@ pub(crate) struct RemoteProfile {
     /// A senha do servidor está guardada no cofre de segredos do SO.
     #[serde(default)]
     pub remember_password: bool,
+    /// `webdav` (padrão) ou `sftp`.
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    /// SFTP: servidor, porta e caminho do arquivo.
+    #[serde(default)]
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub path: String,
+    /// SFTP: `password` ou `key`.
+    #[serde(default = "default_auth")]
+    pub auth_method: String,
+    /// SFTP: caminho da chave privada (o conteúdo nunca é copiado para a configuração).
+    #[serde(default)]
+    pub key_path: Option<String>,
+    /// SFTP: impressão digital confiada do servidor (`SHA256:...`).
+    #[serde(default)]
+    pub host_key: Option<String>,
+}
+
+fn default_kind() -> String {
+    "webdav".to_owned()
+}
+fn default_port() -> u16 {
+    22
+}
+fn default_auth() -> String {
+    "password".to_owned()
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +71,50 @@ pub(crate) struct RemoteProfileInput {
     pub remember_password: bool,
     /// Senha informada agora (necessária para guardar; ausente = manter a que já existe).
     pub password: Option<String>,
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default = "default_auth")]
+    pub auth_method: String,
+    #[serde(default)]
+    pub key_path: Option<String>,
+    #[serde(default)]
+    pub host_key: Option<String>,
+}
+
+impl RemoteProfileInput {
+    /// Monta o perfil (validação de formato fica em [`storage_for`]).
+    fn into_profile(self) -> RemoteProfile {
+        let sftp = self.kind == "sftp";
+        let username = self.username.trim().to_owned();
+        let host = self.host.trim().to_owned();
+        let path = self.path.trim().to_owned();
+        let url = if sftp {
+            format!("sftp://{username}@{host}:{}/{}", self.port, path.trim_start_matches('/'))
+        } else {
+            self.url.trim().to_owned()
+        };
+        RemoteProfile {
+            id: self.id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+            name: self.name.trim().to_owned(),
+            url,
+            username,
+            allow_insecure_http: self.allow_insecure_http,
+            remember_password: self.remember_password,
+            kind: self.kind,
+            host,
+            port: self.port,
+            path,
+            auth_method: self.auth_method,
+            key_path: self.key_path.filter(|k| !k.trim().is_empty()),
+            host_key: self.host_key.filter(|k| !k.trim().is_empty()),
+        }
+    }
 }
 
 /// Cofre de segredos do SO (Secret Service no Linux, Keychain no macOS, Credential Manager no Windows).
@@ -102,14 +178,43 @@ fn save_profiles(profiles: &[RemoteProfile]) -> Result<(), String> {
     write_private_file(&path, &raw)
 }
 
-fn webdav_for(profile: &RemoteProfile, password: &str) -> Result<WebDav, String> {
-    WebDav::new(&WebDavConfig {
+/// Cria o armazenamento do perfil. `secret` é a senha do servidor (ou a senha da chave SSH).
+fn storage_for(profile: &RemoteProfile, secret: &str) -> Result<Box<dyn Storage>, String> {
+    if profile.kind == "sftp" {
+        let auth = if profile.auth_method == "key" {
+            let path = profile.key_path.as_deref().ok_or("informe o arquivo da chave privada")?;
+            let pem = fs::read_to_string(path).map_err(|e| format!("não foi possível ler a chave privada: {e}"))?;
+            SftpAuth::Key {
+                private_key: SecretString::from(pem),
+                passphrase: (!secret.is_empty()).then(|| SecretString::from(secret.to_owned())),
+            }
+        } else {
+            SftpAuth::Password(SecretString::from(secret.to_owned()))
+        };
+        let sftp = Sftp::new(SftpConfig {
+            host: profile.host.clone(),
+            port: profile.port,
+            username: profile.username.clone(),
+            auth,
+            path: profile.path.clone(),
+            host_key: profile.host_key.clone(),
+        })
+        .map_err(|e| e.to_string())?;
+        return Ok(Box::new(sftp));
+    }
+    let dav = WebDav::new(&WebDavConfig {
         url: profile.url.clone(),
         username: profile.username.clone(),
-        password: SecretString::from(password.to_owned()),
+        password: SecretString::from(secret.to_owned()),
         allow_insecure_http: profile.allow_insecure_http,
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    Ok(Box::new(dav))
+}
+
+/// O segredo é obrigatório, exceto para chave SSH sem senha.
+fn secret_optional(profile: &RemoteProfile) -> bool {
+    profile.kind == "sftp" && profile.auth_method == "key"
 }
 
 #[derive(Serialize)]
@@ -134,25 +239,21 @@ pub(crate) fn list_remote_profiles() -> Vec<RemoteProfileDto> {
 
 #[tauri::command(async)]
 pub(crate) fn save_remote_profile(input: RemoteProfileInput) -> Result<RemoteProfile, String> {
-    let name = input.name.trim().to_owned();
-    if name.is_empty() {
+    let password = input.password.clone();
+    let profile = input.into_profile();
+    if profile.name.is_empty() {
         return Err("informe um nome para o servidor".to_owned());
     }
-    let profile = RemoteProfile {
-        id: input.id.clone().unwrap_or_else(|| Uuid::new_v4().to_string()),
-        name,
-        url: input.url.trim().to_owned(),
-        username: input.username.trim().to_owned(),
-        allow_insecure_http: input.allow_insecure_http,
-        remember_password: input.remember_password,
-    };
-    // Valida a URL (https, aponta para arquivo) antes de salvar qualquer coisa.
-    webdav_for(&profile, "")?;
+    if profile.kind == "sftp" && profile.host_key.is_none() {
+        return Err("confie na chave do servidor antes de salvar".to_owned());
+    }
+    // Valida a configuração (URL https, caminho, chave) antes de salvar qualquer coisa.
+    storage_for(&profile, "")?;
 
     if profile.remember_password {
-        if let Some(pw) = input.password.as_deref().filter(|p| !p.is_empty()) {
+        if let Some(pw) = password.as_deref().filter(|p| !p.is_empty()) {
             secrets::store(&profile.id, pw)?;
-        } else if secrets::load(&profile.id).is_none() {
+        } else if secrets::load(&profile.id).is_none() && !secret_optional(&profile) {
             return Err("informe a senha do servidor para guardá-la".to_owned());
         }
     } else {
@@ -180,25 +281,25 @@ pub(crate) fn delete_remote_profile(id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Testa URL e credenciais sem salvar nada.
+/// Obtém a impressão digital do servidor SSH para o usuário conferir e confiar nela.
 #[tauri::command]
-pub(crate) async fn test_remote_connection(
-    url: String,
-    username: String,
-    password: String,
-    allow_insecure_http: Option<bool>,
-) -> Result<(), String> {
+pub(crate) async fn fetch_sftp_host_key(host: String, port: u16) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || fetch_host_key(host.trim(), port).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Testa a configuração e as credenciais sem salvar nada.
+#[tauri::command]
+pub(crate) async fn test_remote_connection(input: RemoteProfileInput) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let profile = RemoteProfile {
-            id: String::new(),
-            name: String::new(),
-            url,
-            username,
-            allow_insecure_http: allow_insecure_http.unwrap_or(false),
-            remember_password: false,
-        };
-        let dav = webdav_for(&profile, &password)?;
-        match dav.revision().map_err(|e| e.to_string())? {
+        let secret = input.password.clone().unwrap_or_default();
+        let profile = input.into_profile();
+        if profile.kind == "sftp" && profile.host_key.is_none() {
+            return Err("confie na chave do servidor antes de testar".to_owned());
+        }
+        let storage = storage_for(&profile, &secret)?;
+        match storage.revision().map_err(|e| e.to_string())? {
             Some(_) => Ok(()),
             None => Err("o servidor respondeu, mas o arquivo não existe nesse caminho".to_owned()),
         }
@@ -227,10 +328,11 @@ pub(crate) async fn open_remote_vault(
         .into_iter()
         .find(|p| p.id == profile_id)
         .ok_or("servidor não encontrado")?;
-    let server_password = backend_password
-        .filter(|p| !p.is_empty())
-        .or_else(|| secrets::load(&profile.id))
-        .ok_or("informe a senha do servidor")?;
+    let server_password = match backend_password.filter(|p| !p.is_empty()).or_else(|| secrets::load(&profile.id)) {
+        Some(p) => p,
+        None if secret_optional(&profile) => String::new(),
+        None => return Err("informe a senha do servidor".to_owned()),
+    };
 
     let kf = keyfile.map(PathBuf::from);
     let secret = (!password.is_empty()).then(|| SecretString::from(password));
@@ -244,7 +346,7 @@ pub(crate) async fn open_remote_vault(
         tauri::async_runtime::spawn_blocking(move || {
             let keyfile_bytes = kf.as_ref().map(fs::read).transpose().map_err(|e| e.to_string())?;
             let creds = Credentials { password: secret, keyfile: keyfile_bytes };
-            let storage: Box<dyn Storage> = Box::new(webdav_for(&profile, &server_password)?);
+            let storage = storage_for(&profile, &server_password)?;
             let (vault, engine, source) =
                 SyncEngine::open_cached(storage, &creds, cache).map_err(|e| e.to_string())?;
             let backups = session_data_dir().unwrap_or_else(std::env::temp_dir).join("backups").join(&profile.id);

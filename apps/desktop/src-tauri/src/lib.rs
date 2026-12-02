@@ -1569,6 +1569,7 @@ pub fn run() {
             remote::save_remote_profile,
             remote::delete_remote_profile,
             remote::test_remote_connection,
+            remote::fetch_sftp_host_key,
             remote::open_remote_vault,
             open_vault,
             create_vault,
