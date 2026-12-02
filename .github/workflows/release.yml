@@ -77,7 +77,6 @@ jobs:
         include:
           - { os: ubuntu-22.04, args: "" }
           - { os: windows-latest, args: "" }
-          - { os: macos-latest, args: "--target aarch64-apple-darwin" }
           - { os: macos-15-intel, args: "--target x86_64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
