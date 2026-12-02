@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    fmt::Write as _,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
     sync::{
@@ -80,6 +81,7 @@ impl Server {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn handle(mut conn: TcpStream, state: &Mutex<State>) {
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -119,7 +121,7 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
     let mut resp_body: Vec<u8> = Vec::new();
     let mut head_only = method == "HEAD";
 
-    let status = if headers.get("authorization") != Some(&expected) {
+    let status = if headers.get("authorization").is_none_or(|h| *h != expected) {
         401
     } else {
         let mut s = state.lock().unwrap();
@@ -129,7 +131,7 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
                     resp_headers.push(("ETag".into(), format!("\"{etag}\"")));
                     resp_headers.push(("Content-Length".into(), data.len().to_string()));
                     if method == "GET" {
-                        resp_body = data.clone();
+                        resp_body.clone_from(data);
                     }
                     200
                 }
@@ -157,7 +159,7 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
                 let mut xml = String::from("<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\">");
                 for key in s.files.keys() {
                     if key.rsplit_once('/').is_some_and(|(p, _)| p == dir) {
-                        xml.push_str(&format!("<d:response><d:href>{key}</d:href></d:response>"));
+                        let _ = write!(xml, "<d:response><d:href>{key}</d:href></d:response>");
                     }
                 }
                 xml.push_str("</d:multistatus>");
@@ -183,10 +185,10 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
 
     let mut out = format!("HTTP/1.1 {status} X\r\nConnection: close\r\n");
     if !resp_headers.iter().any(|(k, _)| k == "Content-Length") {
-        out.push_str(&format!("Content-Length: {}\r\n", resp_body.len()));
+        let _ = write!(out, "Content-Length: {}\r\n", resp_body.len());
     }
     for (k, v) in &resp_headers {
-        out.push_str(&format!("{k}: {v}\r\n"));
+        let _ = write!(out, "{k}: {v}\r\n");
     }
     out.push_str("\r\n");
     let _ = conn.write_all(out.as_bytes());
@@ -302,7 +304,7 @@ fn conflict_copies_are_found_merged_and_archived() {
     other.add_entry(None, entry("Offline no tablet")).unwrap();
     // Nome com espaços e parênteses (Nextcloud): precisa passar por percent-encoding.
     server.put_direct(
-        "c%20%28conflicted%20copy%202026-01-01%29.kdbx".replace("c%20", "c%20").as_str(),
+        "c%20%28conflicted%20copy%202026-01-01%29.kdbx",
         other.save_to_bytes(creds().password, None).unwrap(),
     );
 

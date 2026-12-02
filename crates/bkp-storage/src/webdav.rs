@@ -5,7 +5,7 @@
 //! checagem é feita antes do `PUT` (best-effort, há uma janela pequena).
 
 use base64::Engine as _;
-use std::time::Duration;
+use std::{fmt::Write as _, time::Duration};
 
 use secrecy::{ExposeSecret, SecretString};
 
@@ -200,7 +200,7 @@ fn percent_encode(s: &str) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out
