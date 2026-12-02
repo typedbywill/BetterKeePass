@@ -474,6 +474,22 @@ pub struct WebDavProfileDto {
     pub allow_insecure_http: bool,
 }
 
+/// Servidor SFTP (SSH) onde o `.kdbx` vive. A senha (ou a senha da chave) é passada à parte.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SftpProfileDto {
+    /// Identificador estável (usado no nome do cache offline).
+    pub id: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    /// Caminho do arquivo no servidor (relativo ao diretório inicial ou absoluto).
+    pub path: String,
+    /// Impressão digital confiada do servidor (`SHA256:...`); vazio = ainda não confiou.
+    pub host_key: String,
+    /// Conteúdo da chave privada; vazio = autenticar por senha.
+    pub private_key: String,
+}
+
 /// Resultado de um ciclo de sincronização remota.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SyncStatusDto {

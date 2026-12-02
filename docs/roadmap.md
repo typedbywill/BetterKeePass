@@ -10,4 +10,4 @@
 | **5 — Paridade e polimento** | Import/export (CSV, Bitwarden JSON, 1PUX), merge, análise de saúde (`zxcvbn` + HIBP k-anonymity), i18n (`pt-BR`, `en`), configuração declarativa NixOS + `nixosTest` | Concluída |
 | **6 — Além** | Contrato `OsCredentialProvider` (`credentialsd` / Windows Plugin / `ASCredentialProviderExtension`), sync por merge (`bkp-core::sync`), arquitetura Tauri Mobile | Concluída (arquitetura e núcleo) |
 | **7 — Sincronização** | Merge completo (exclusões, grupos, histórico), `bkp-storage` (`LocalFile`, WebDAV/Nextcloud), motor de sync com cache offline e backups, perfis com credenciais no cofre de segredos do SO/Keystore, Syncthing (cópias conflitantes), desktop, Android e `bkp sync` | Concluída (exceto itens abaixo) |
-| **7b — Pendências de sync** | SFTP nas telas do desktop e do Android (backend e `bkp sync --sftp` já prontos), polling em segundo plano no Android (WorkManager), criar cofre direto no servidor, certificados autoassinados | Planejada |
+| **7b — Pendências de sync** | Polling em segundo plano no Android (WorkManager), criar cofre direto no servidor, certificados autoassinados | Planejada |

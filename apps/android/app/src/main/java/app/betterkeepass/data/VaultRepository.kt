@@ -28,6 +28,7 @@ import uniffi.bkp_ffi.HistoryEntrySummaryDto
 import uniffi.bkp_ffi.MergeReportDto
 import uniffi.bkp_ffi.NewEntryDto
 import uniffi.bkp_ffi.OtpCodeDto
+import uniffi.bkp_ffi.SftpProfileDto
 import uniffi.bkp_ffi.PasskeyAssertionResultDto
 import uniffi.bkp_ffi.PasskeyCreateRequestDto
 import uniffi.bkp_ffi.PasskeyCreateResultDto
@@ -154,14 +155,32 @@ class VaultRepository @Inject constructor(
             ?: throw IllegalStateException("A senha do servidor não está salva; edite o servidor e informe-a de novo.")
         val cacheDir = java.io.File(context.filesDir, "remote-cache").apply { mkdirs() }.absolutePath
 
-        val handle = withContext(Dispatchers.IO) {
-            VaultHandle.openWebdav(
-                WebDavProfileDto(profile.id, profile.url, profile.username, profile.allowInsecureHttp),
-                serverPassword,
-                cacheDir,
-                password,
-                keyfileBytes,
-            )
+        val handle = if (profile.isSftp) {
+            val privateKey = if (profile.usesKey) {
+                remoteProfiles.privateKey(id)
+                    ?: throw IllegalStateException("A chave privada não está salva; edite o servidor e escolha-a de novo.")
+            } else {
+                ""
+            }
+            withContext(Dispatchers.IO) {
+                VaultHandle.openSftp(
+                    SftpProfileDto(profile.id, profile.host, profile.port.toUShort(), profile.username, profile.path, profile.hostKey, privateKey),
+                    serverPassword,
+                    cacheDir,
+                    password,
+                    keyfileBytes,
+                )
+            }
+        } else {
+            withContext(Dispatchers.IO) {
+                VaultHandle.openWebdav(
+                    WebDavProfileDto(profile.id, profile.url, profile.username, profile.allowInsecureHttp),
+                    serverPassword,
+                    cacheDir,
+                    password,
+                    keyfileBytes,
+                )
+            }
         }
         _isOffline.value = handle.openedOffline()
         cachedPasswordForMerge = password

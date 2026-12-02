@@ -14,7 +14,8 @@ use bkp_passkey::{
     store_in_vault, update_sign_count_in_vault,
 };
 use bkp_storage::{
-    Credentials, OfflineCache, OpenSource, Storage, SyncEngine, WebDav, WebDavConfig,
+    Credentials, OfflineCache, OpenSource, Sftp, SftpAuth, SftpConfig, Storage, SyncEngine, WebDav,
+    WebDavConfig,
 };
 use secrecy::{ExposeSecret, SecretString};
 use uuid::Uuid;
@@ -53,6 +54,26 @@ fn webdav_from(profile: &WebDavProfileDto, backend_password: String) -> Result<W
         username: profile.username.clone(),
         password: SecretString::from(backend_password),
         allow_insecure_http: profile.allow_insecure_http,
+    })?)
+}
+
+fn sftp_from(profile: &SftpProfileDto, secret: String) -> Result<Sftp, BkpError> {
+    let secret = (!secret.is_empty()).then(|| SecretString::from(secret));
+    let auth = if profile.private_key.trim().is_empty() {
+        SftpAuth::Password(secret.unwrap_or_else(|| SecretString::from(String::new())))
+    } else {
+        SftpAuth::Key {
+            private_key: SecretString::from(profile.private_key.clone()),
+            passphrase: secret,
+        }
+    };
+    Ok(Sftp::new(SftpConfig {
+        host: profile.host.clone(),
+        port: profile.port,
+        username: profile.username.clone(),
+        auth,
+        path: profile.path.clone(),
+        host_key: Some(profile.host_key.clone()).filter(|k| !k.is_empty()),
     })?)
 }
 
@@ -125,6 +146,37 @@ impl VaultHandle {
             keyfile: kf.as_deref().cloned(),
         };
         let storage: Box<dyn Storage> = Box::new(webdav_from(&profile, backend_password)?);
+        let cache = OfflineCache::new(cache_dir, &profile.id);
+        let (vault, engine, source) = SyncEngine::open_cached(storage, &creds, cache)?;
+        Ok(Arc::new(Self {
+            session: Mutex::new(Some(VaultSession {
+                vault,
+                password: secret_pw,
+                keyfile_bytes: kf,
+                remote: Some(RemoteSync {
+                    engine,
+                    opened_offline: source == OpenSource::Cache,
+                }),
+            })),
+        }))
+    }
+
+    /// Abre um cofre em servidor SFTP (mesmo comportamento offline de [`open_webdav`](Self::open_webdav)).
+    #[uniffi::constructor]
+    pub fn open_sftp(
+        profile: SftpProfileDto,
+        backend_secret: String,
+        cache_dir: String,
+        password: Option<String>,
+        keyfile_bytes: Option<Vec<u8>>,
+    ) -> Result<Arc<Self>, BkpError> {
+        let secret_pw = password.filter(|p| !p.is_empty()).map(SecretString::from);
+        let kf = keyfile_bytes.filter(|b| !b.is_empty()).map(Zeroizing::new);
+        let creds = Credentials {
+            password: secret_pw.clone(),
+            keyfile: kf.as_deref().cloned(),
+        };
+        let storage: Box<dyn Storage> = Box::new(sftp_from(&profile, backend_secret)?);
         let cache = OfflineCache::new(cache_dir, &profile.id);
         let (vault, engine, source) = SyncEngine::open_cached(storage, &creds, cache)?;
         Ok(Arc::new(Self {
@@ -545,6 +597,24 @@ pub fn test_webdav_connection(
             msg: "o servidor respondeu, mas o arquivo não existe nesse caminho".to_owned(),
         }),
     }
+}
+
+/// Confere host, credenciais e caminho de um servidor SFTP: o arquivo `.kdbx` precisa existir.
+#[uniffi::export]
+pub fn test_sftp_connection(profile: SftpProfileDto, backend_secret: String) -> Result<(), BkpError> {
+    match sftp_from(&profile, backend_secret)?.revision()? {
+        Some(_) => Ok(()),
+        None => Err(BkpError::NotFound {
+            msg: "o servidor respondeu, mas o arquivo não existe nesse caminho".to_owned(),
+        }),
+    }
+}
+
+/// Impressão digital SHA-256 (`SHA256:...`) da chave apresentada pelo servidor SSH, para o
+/// usuário conferir antes de confiar nela.
+#[uniffi::export]
+pub fn fetch_sftp_host_key(host: String, port: u16) -> Result<String, BkpError> {
+    Ok(bkp_storage::fetch_host_key(host.trim(), port)?)
 }
 
 /// Gera uma senha aleatória usando o CSPRNG do sistema operacional.

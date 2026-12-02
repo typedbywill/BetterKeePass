@@ -53,4 +53,6 @@ Um único motor em Rust (`bkp-storage`) é usado pelo desktop (Tauri), pelo Andr
 - **Credenciais do servidor**: desktop no cofre de segredos do SO (`keyring`); Android cifradas com chave AES-GCM do Keystore (`ServerSecretCipher`). Nunca ficam na configuração em texto claro.
 - **CLI**: `bkp sync <cofre>` absorve conflitos locais; `bkp sync <cofre> --url <https://…/Cofre.kdbx> --username <u>` mescla com o servidor (senha em `BKP_WEBDAV_PASSWORD` ou prompt); `--sftp sftp://usuario@host[:porta]/caminho/Cofre.kdbx` faz o mesmo por SFTP (`--identity` para chave, `--host-key SHA256:…` para fixar a chave do servidor; sem ele, pergunta na primeira vez).
 
-Pendente: SFTP nas telas do desktop e do Android (o backend e a CLI já existem), polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
+SFTP está disponível no desktop (perfil + confiança na chave do servidor + senha ou arquivo de chave, segredo no keyring), no Android (`VaultHandle.openSftp`; senha e chave privada cifradas pelo Keystore) e na CLI.
+
+Pendente: polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
