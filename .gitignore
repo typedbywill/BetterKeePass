@@ -18,3 +18,10 @@ node_modules/
 /apps/android/app/src/main/jniLibs/
 /apps/android/bkp-ffi-kotlin/build/
 /apps/android/bkp-ffi-kotlin/src/main/kotlin/uniffi/
+
+# Android
+/apps/android/.kotlin/
+/apps/android/*.jks
+/apps/android/*.keystore
+/apps/android/keystore.properties
+/release-artifacts/

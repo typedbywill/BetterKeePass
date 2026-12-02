@@ -1,0 +1,223 @@
+name: Release
+
+# Dispare com:  git tag v0.2.0 && git push origin v0.2.0
+# (ou manualmente via "Run workflow" para gerar um rascunho de teste).
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão X.Y.Z para o build manual (sem o 'v')"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - id: v
+        run: |
+          V="${VERSION#v}"
+          [[ "$V" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || { echo "Tag inválida: $VERSION"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - name: Garantir que o código está na versão da tag
+        if: github.event_name == 'push'
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          grep -q "^version = \"$V\"" Cargo.toml \
+            || { echo "Cargo.toml não está em $V. Rode scripts/set-version.sh $V e refaça a tag."; exit 1; }
+
+  cli:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: "" }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe" }
+          - { os: macos-latest, target: aarch64-apple-darwin, ext: "" }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, ext: "" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p bkp-cli -p bkp-proxy --target ${{ matrix.target }}
+      - name: Empacotar
+        shell: bash
+        run: |
+          N="bkp-cli-${{ needs.prepare.outputs.version }}-${{ matrix.target }}"
+          mkdir "$N"
+          cp "target/${{ matrix.target }}/release/bkp${{ matrix.ext }}" \
+             "target/${{ matrix.target }}/release/bkp-proxy${{ matrix.ext }}" LICENSE README.md "$N/"
+          if [ "${{ runner.os }}" = "Windows" ]; then 7z a "$N.zip" "$N"; else tar czf "$N.tar.gz" "$N"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ matrix.target }}
+          path: bkp-cli-*.*
+
+  desktop:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, args: "" }
+          - { os: windows-latest, args: "" }
+          - { os: macos-latest, args: "--target aarch64-apple-darwin" }
+          - { os: macos-15-intel, args: "--target x86_64-apple-darwin" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências Linux (Tauri)
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: pnpm install --frozen-lockfile
+        working-directory: apps/desktop
+      - name: Build e upload no release (Tauri)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Assinatura/notarização opcionais: só entram se os secrets existirem.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: apps/desktop
+          tagName: v${{ needs.prepare.outputs.version }}
+          releaseName: BetterKeePass v${{ needs.prepare.outputs.version }}
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: android-actions/setup-android@v3
+      - name: NDK e cargo-ndk
+        run: |
+          sdkmanager --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          cargo install cargo-ndk --locked
+      - name: Decodificar keystore
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 ausente: APK/AAB sairão SEM assinatura."
+          fi
+      - name: Testes, APK e AAB de release
+        working-directory: apps/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          gradle :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --no-daemon \
+            -PversionName=${{ needs.prepare.outputs.version }} \
+            -PversionCode=${{ needs.prepare.outputs.code }}
+      - name: Renomear artefatos
+        run: |
+          mkdir out
+          V=${{ needs.prepare.outputs.version }}
+          S=""; [ "$SIGNED" = "true" ] || S="-unsigned"
+          cp apps/android/app/build/outputs/apk/release/*.apk "out/BetterKeePass-$V$S.apk"
+          cp apps/android/app/build/outputs/bundle/release/*.aab "out/BetterKeePass-$V$S.aab"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: out/*
+
+  extension:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: extension/pnpm-lock.yaml
+      - working-directory: extension
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm exec wxt zip
+          pnpm exec wxt zip -b firefox
+          ls .output/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: extension/.output/*.zip
+
+  publish:
+    needs: [prepare, cli, desktop, android, extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Checksums
+        working-directory: release-artifacts
+        run: sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: BetterKeePass v${{ needs.prepare.outputs.version }}
+          draft: true
+          generate_release_notes: true
+          files: release-artifacts/*

@@ -10,20 +10,43 @@ android {
     namespace = "app.betterkeepass"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
-    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "app.betterkeepass"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Sobrescritos pelo workflow de release: -PversionName=1.2.3 -PversionCode=10203
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 100
+        versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Assinatura de release: lida de variáveis de ambiente (CI) ou do arquivo
+    // keystore.properties (local, ignorado pelo git). Sem credenciais, o release
+    // sai sem assinatura (app-release-unsigned.apk).
+    val keystoreProps = java.util.Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(env: String, prop: String): String? =
+        System.getenv(env)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(prop)
+
+    val releaseStoreFile = signingValue("ANDROID_KEYSTORE_PATH", "storeFile")
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = signingValue("ANDROID_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("ANDROID_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("ANDROID_KEY_PASSWORD", "keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
