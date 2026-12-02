@@ -6,12 +6,14 @@
 2. **Segredos armazenados no cofre `.kdbx`** (senhas, sementes TOTP, chaves privadas de passkeys `KPEX_PASSKEY_PRIVATE_KEY_PEM`, chaves SSH, anexos).
 3. **Integridade do cofre** contra corrupção acidental ou adulteração silenciosa.
 4. **Sessões de autenticação** entre navegador/extensão e o aplicativo desktop.
+5. **Credenciais do servidor de sincronização** (usuário/senha WebDAV ou senha de aplicativo do Nextcloud).
 
 ## Adversários considerados
 
 - **Atacante com acesso ao disco em repouso:** lê `.kdbx` e configurações locais. Mitigado por KDBX 4.x (Argon2id/Argon2d + AES-256 ou ChaCha20 + HMAC-SHA256) e escrita atômica.
 - **Conteúdo web malicioso / XSS na UI ou página visitada:** tenta extrair segredos via WebView ou APIs de navegador.
 - **Processo local não privilegiado (mesmo usuário ou outro usuário):** tenta inspecionar memória, dumps de processo, área de transferência ou socket IPC local.
+- **Servidor/rede de sincronização hostil ou curioso:** lê, atrasa, repete ou substitui o `.kdbx` remoto; faz *downgrade* para `http://`.
 - **Extensão comprometida ou página falsificando origem (RP ID):** tenta obter credenciais ou assinar desafios WebAuthn sem consentimento.
 
 ## Fronteiras de confiança e mitigações
@@ -30,6 +32,14 @@
    O app exibe o RP ID e exige verificação do usuário antes de criar ou assinar uma credencial, validando correspondência de origem antes de liberar asserções.
 7. **Fuzzing e cadeia de suprimentos:**
    Fuzzing contínuo (`cargo-fuzz`) sobre o parser KDBX, auditoria de dependências com `cargo-deny` e `cargo-audit`, builds reprodutíveis via Nix e releases assinadas com SBOM.
+8. **Sincronização e armazenamento remoto:**
+   - O servidor só vê o `.kdbx` já cifrado; a chave mestra nunca sai do dispositivo. Um servidor malicioso pode apagar, reverter ou corromper o arquivo (disponibilidade/integridade), mas não ler segredos. Por isso há backups com rotação antes de cada sobrescrita remota e cache offline local.
+   - Merge exige a mesma chave composta; remoto com chave diferente falha com erro claro, sem mesclar.
+   - Transporte: `https://` obrigatório; `http://` só em loopback ou com opção explícita do usuário (a senha trafega em claro). Redirecionamentos não são seguidos (evita vazar `Authorization` a outro host). 401/403 não são tratados como "offline".
+   - Credenciais do servidor ficam no cofre de segredos do SO (desktop) ou cifradas pelo Keystore do Android, sem exigir biometria: sozinhas não abrem o cofre. Se a chave do Keystore for perdida, o perfil precisa ser refeito.
+   - O cache offline é o `.kdbx` cifrado (mesma proteção do arquivo original); fica no diretório de dados do app.
+   - Cópias conflitantes (`*.sync-conflict-*`) só são absorvidas se abrirem com a mesma chave; depois são renomeadas para `.merged`, não apagadas.
+   - Limitações conhecidas: sem fixação de certificado nem certificados autoassinados; servidores sem ETag usam `Last-Modified` (janela pequena de corrida); sessão por PIN é recusada para cofres remotos no desktop.
 
 ## Fora de escopo
 

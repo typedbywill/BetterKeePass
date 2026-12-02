@@ -13,6 +13,9 @@ use bkp_core::{
     EntryPatch, NewEntry, PasswordOptions, Vault, analyze_health, export_csv, generate_passphrase,
     generate_password, import_1pux_json, import_bitwarden_json, import_csv,
 };
+use bkp_storage::{
+    Credentials, LocalFile, SyncEngine, SyncReport, SyncStatus, WebDav, WebDavConfig,
+};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use secrecy::{ExposeSecret, SecretString};
 
@@ -210,6 +213,23 @@ enum Commands {
         #[command(flatten)]
         auth: DbAuthArgs,
     },
+    /// Sincroniza o cofre: absorve cópias conflitantes do Syncthing/Nextcloud ou, com `--url`,
+    /// mescla com um arquivo `.kdbx` em um servidor WebDAV/Nextcloud e envia o resultado.
+    Sync {
+        /// Cofre local (cópia de trabalho).
+        database: PathBuf,
+        /// URL completa do `.kdbx` no servidor (WebDAV/Nextcloud).
+        #[arg(long)]
+        url: Option<String>,
+        /// Usuário do servidor (no Nextcloud, use uma senha de aplicativo).
+        #[arg(long, requires = "url")]
+        username: Option<String>,
+        /// Permite `http://` fora de localhost (a senha trafega em texto claro!).
+        #[arg(long, requires = "url")]
+        allow_insecure_http: bool,
+        #[command(flatten)]
+        auth: DbAuthArgs,
+    },
     /// Importa entradas de CSV, Bitwarden JSON ou 1Password 1PUX JSON.
     Import {
         database: PathBuf,
@@ -369,6 +389,13 @@ fn main() -> Result<()> {
             other_database,
             auth,
         } => cmd_merge(&database, &other_database, &auth),
+        Commands::Sync {
+            database,
+            url,
+            username,
+            allow_insecure_http,
+            auth,
+        } => cmd_sync(&database, url, username, allow_insecure_http, &auth),
         Commands::Import {
             database,
             input,
@@ -675,6 +702,64 @@ fn cmd_merge(database: &Path, other_database: &Path, auth: &DbAuthArgs) -> Resul
         report.added, report.updated, report.deleted, report.moved, report.unchanged
     );
     Ok(())
+}
+
+fn cmd_sync(
+    database: &Path,
+    url: Option<String>,
+    username: Option<String>,
+    allow_insecure_http: bool,
+    auth: &DbAuthArgs,
+) -> Result<()> {
+    let password = read_master_password(auth, false)?;
+    let keyfile = auth.key_file.as_deref().map(fs::read).transpose()?;
+    let creds = Credentials {
+        password: password.clone(),
+        keyfile,
+    };
+
+    let Some(url) = url else {
+        // Pasta local (Syncthing etc.): só absorve as cópias conflitantes.
+        let (mut vault, mut engine) = SyncEngine::open(LocalFile::new(database), &creds)?;
+        let report = engine.sync(&mut vault, &creds, false)?;
+        print_sync(&report);
+        return Ok(());
+    };
+
+    let Some(username) = username else {
+        bail!("--username é obrigatório com --url");
+    };
+    let server_password = match std::env::var("BKP_WEBDAV_PASSWORD") {
+        Ok(p) => SecretString::from(p),
+        Err(_) => SecretString::from(rpassword::prompt_password("Senha do servidor: ")?),
+    };
+    let remote = WebDav::new(&WebDavConfig {
+        url,
+        username,
+        password: server_password,
+        allow_insecure_http,
+    })?;
+    let mut vault = Vault::open(database, password.clone(), auth.key_file.as_deref())?;
+    let mut engine = SyncEngine::new(remote, None);
+    let report = engine.sync(&mut vault, &creds, true)?;
+    // A cópia local recebe o que veio do servidor.
+    vault.save(database, password, auth.key_file.as_deref())?;
+    print_sync(&report);
+    Ok(())
+}
+
+fn print_sync(report: &SyncReport) {
+    let m = &report.merge;
+    let state = match report.status {
+        SyncStatus::UpToDate => "já estava em dia",
+        SyncStatus::Pulled => "novidades trazidas",
+        SyncStatus::Pushed => "alterações enviadas",
+        SyncStatus::Offline => "sem acesso ao armazenamento",
+    };
+    println!(
+        "Sincronização: {state} ({} adicionadas, {} atualizadas, {} removidas, {} movidas; {} cópias conflitantes absorvidas)",
+        m.added, m.updated, m.deleted, m.moved, report.siblings_merged
+    );
 }
 
 fn cmd_import(

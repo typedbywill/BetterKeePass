@@ -304,6 +304,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bkp-core",
+ "bkp-storage",
  "clap",
  "rpassword",
  "secrecy",

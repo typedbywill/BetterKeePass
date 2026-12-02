@@ -31,9 +31,26 @@ BetterKeePass/
 │  ├─ bkp-protocol/        # Mensagens extensão↔app (serde) + Noise
 │  ├─ bkp-platform/        # Traits de plataforma (AutoType, QuickUnlock, SecretService, SshAgent)
 │  ├─ bkp-proxy/           # Native messaging host
+│  ├─ bkp-storage/         # Armazenamento (arquivo local, WebDAV), motor de sync e cache offline
+│  ├─ bkp-ffi/             # Bindings UniFFI (Kotlin) usados pelo app Android
 │  └─ bkp-cli/             # CLI (`bkp`, paridade com keepassxc-cli)
 ├─ apps/desktop/           # App Tauri v2 + React (Fase 2)
+├─ apps/android/           # App Android (Kotlin/Compose) sobre o `bkp-ffi`
 ├─ extension/              # WebExtension MV3 (Fase 3)
 ├─ fuzz/                   # Alvos cargo-fuzz para o parser KDBX
 └─ docs/                   # Arquitetura, modelo de ameaças, formato de passkeys, roadmap
 ```
+
+## Sincronização e cofres em nuvem
+
+Um único motor em Rust (`bkp-storage`) é usado pelo desktop (Tauri), pelo Android (UniFFI) e pela CLI (`bkp sync`).
+
+- **`Storage`**: `revision()` (ETag ou mtime+tamanho), `read()`, `write_if_match()` (concorrência otimista: `If-Match`/`If-None-Match`, 412 vira `Conflict`) e listagem/leitura/arquivamento de cópias conflitantes. Backends: `LocalFile` (pasta local, inclusive gerida pelo Syncthing) e `WebDav` (WebDAV/Nextcloud).
+- **`SyncEngine`**: ciclo idempotente — lê o remoto, abre com a mesma chave, `Vault::merge`, absorve `*.sync-conflict-*` / "conflicted copy" (renomeados para `.merged`) e grava com `write_if_match`; se o remoto mudou no meio, repete (até 5 vezes). Antes de sobrescrever, guarda backups com rotação.
+- **Merge** (`bkp-core::merge`): usa o merge do `keepass` (exclusões via `deleted_objects`, grupos, movimentações, histórico das duas pontas); cofres sem raiz em comum caem em um merge por UUID.
+- **Cache offline** (`OfflineCache`): cópia `.kdbx` (já cifrada) + `state.json` com a última revisão e o sinal `dirty`. Sem rede, o cofre abre do cache; as edições ficam marcadas e são enviadas na reconexão.
+- **Gatilhos**: ao abrir, após salvar, polling (desktop: arquivo a cada 3 s, remoto a cada ~30 s) e botão "Sincronizar". No Android: ao salvar, ao voltar ao app e pelo botão; cópias do Syncthing via pasta SAF escolhida pelo usuário. Cofres remotos usam o URI sintético `bkp-remote://<perfil>`.
+- **Credenciais do servidor**: desktop no cofre de segredos do SO (`keyring`); Android cifradas com chave AES-GCM do Keystore (`ServerSecretCipher`). Nunca ficam na configuração em texto claro.
+- **CLI**: `bkp sync <cofre>` absorve conflitos locais; `bkp sync <cofre> --url <https://…/Cofre.kdbx> --username <u>` mescla com o servidor (senha em `BKP_WEBDAV_PASSWORD` ou prompt).
+
+Pendente: backend SFTP, polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
