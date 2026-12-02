@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "tauri": "LD_LIBRARY_PATH=\"${NIX_LD_LIBRARY_PATH:+$NIX_LD_LIBRARY_PATH:}${LD_LIBRARY_PATH:-}\" tauri"
+    "tauri": "tauri"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.2.5",
