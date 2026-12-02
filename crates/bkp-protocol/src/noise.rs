@@ -30,6 +30,7 @@ pub struct NoiseSession {
     state: Option<SessionState>,
     static_public: Vec<u8>,
     handshake_hash: Vec<u8>,
+    remote_static: Option<Vec<u8>>,
 }
 
 impl NoiseSession {
@@ -45,7 +46,33 @@ impl NoiseSession {
             state: Some(SessionState::Handshake(Box::new(hs))),
             static_public,
             handshake_hash: Vec::new(),
+            remote_static: None,
         })
+    }
+
+    /// Gera um par de chaves estáticas X25519 `(privada, pública)` para persistir no cliente.
+    pub fn generate_static_keypair() -> Result<(Vec<u8>, Vec<u8>), ProtocolError> {
+        let kp = Builder::new(NOISE_PATTERN.parse()?).generate_keypair()?;
+        Ok((kp.private, kp.public))
+    }
+
+    /// Cria um iniciador usando uma chave estática persistida (identidade estável do navegador).
+    pub fn new_initiator_with_keypair(private: &[u8], public: &[u8]) -> Result<Self, ProtocolError> {
+        let hs = Builder::new(NOISE_PATTERN.parse()?)
+            .local_private_key(private)?
+            .build_initiator()?;
+        Ok(Self {
+            state: Some(SessionState::Handshake(Box::new(hs))),
+            static_public: public.to_vec(),
+            handshake_hash: Vec::new(),
+            remote_static: None,
+        })
+    }
+
+    /// Chave pública estática do par remoto, disponível após o término do handshake.
+    #[must_use]
+    pub fn remote_static_public_key(&self) -> Option<&[u8]> {
+        self.remote_static.as_deref()
     }
 
     /// Cria um respondedor Noise `XX` (usado pelo aplicativo desktop).
@@ -60,6 +87,7 @@ impl NoiseSession {
             state: Some(SessionState::Handshake(Box::new(hs))),
             static_public,
             handshake_hash: Vec::new(),
+            remote_static: None,
         })
     }
 
@@ -144,6 +172,7 @@ impl NoiseSession {
             return Err(ProtocolError::InvalidState);
         };
         self.handshake_hash = hs.get_handshake_hash().to_vec();
+        self.remote_static = hs.get_remote_static().map(<[u8]>::to_vec);
         let transport = hs.into_transport_mode()?;
         self.state = Some(SessionState::Transport(Box::new(transport)));
         Ok(())
@@ -209,6 +238,7 @@ mod tests {
         let resp_bytes = serde_json::to_vec(&HostResponse::Pong {
             version: "0.1.0".to_owned(),
             vault_unlocked: true,
+            paired: true,
         })
         .unwrap();
         let cipher_resp = server.encrypt(&resp_bytes).unwrap();
@@ -220,5 +250,19 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn persisted_initiator_key_is_visible_to_responder() {
+        let (private, public) = NoiseSession::generate_static_keypair().unwrap();
+        let mut client = NoiseSession::new_initiator_with_keypair(&private, &public).unwrap();
+        let mut server = NoiseSession::new_responder().unwrap();
+        let m1 = client.write_handshake(&[]).unwrap();
+        server.read_handshake(&m1).unwrap();
+        let m2 = server.write_handshake(&[]).unwrap();
+        client.read_handshake(&m2).unwrap();
+        let m3 = client.write_handshake(&[]).unwrap();
+        server.read_handshake(&m3).unwrap();
+        assert_eq!(server.remote_static_public_key(), Some(public.as_slice()));
     }
 }

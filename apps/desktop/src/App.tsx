@@ -5,6 +5,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { EntryDetail } from './components/EntryDetail';
 import { EntryList } from './components/EntryList';
 import { HealthView } from './components/HealthView';
+import { PairingDialog } from './components/PairingDialog';
 import { PinSetupDialog } from './components/PinSetupDialog';
 import { SettingsView } from './components/SettingsView';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -339,6 +340,7 @@ export function App() {
     return (
       <>
         <UnlockScreen t={t} />
+        <PairingDialog t={t} />
         <ToastViewport clearingLabel={t.clipboardClearingIn} />
       </>
     );
@@ -388,6 +390,7 @@ export function App() {
 
       <CommandPalette t={t} entries={allEntriesQuery.data ?? []} tree={treeQuery.data} />
       <ShortcutsDialog t={t} />
+      <PairingDialog t={t} />
       <PinSetupDialog t={t} isOpen={pinSetupOpen} onOpenChange={setPinSetupOpen} />
       <AlertDialog
         isOpen={Boolean(deleteConfirmId)}

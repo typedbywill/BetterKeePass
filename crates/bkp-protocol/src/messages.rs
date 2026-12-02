@@ -69,6 +69,11 @@ pub enum ClientRequest {
         username: String,
         password: String,
     },
+    /// Busca a senha/TOTP de **uma** entrada escolhida pelo usuário (só então o segredo trafega).
+    GetCredential {
+        entry_uuid: Uuid,
+        origin: String,
+    },
     GetTotp {
         entry_uuid: Uuid,
     },
@@ -88,6 +93,8 @@ pub enum HostResponse {
     Pong {
         version: String,
         vault_unlocked: bool,
+        /// Se a chave Noise do chamador está pareada.
+        paired: bool,
     },
     PairChallenge {
         challenge: PairingChallenge,
@@ -95,8 +102,12 @@ pub enum HostResponse {
     Paired {
         browser: PairedBrowser,
     },
+    /// Candidatos **sem** senha nem TOTP (apenas metadados).
     Logins {
         candidates: Vec<LoginCandidate>,
+    },
+    Credential {
+        candidate: LoginCandidate,
     },
     LoginSaved {
         entry_uuid: Uuid,

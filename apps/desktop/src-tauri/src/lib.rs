@@ -46,7 +46,8 @@ struct AppState {
     session: Arc<Mutex<Option<UnlockedVault>>>,
     config: Arc<Mutex<AppConfig>>,
     clipboard: ClipboardManager,
-    paired_browsers: Mutex<Vec<PairedBrowser>>,
+    paired_browsers: ipc::SharedPaired,
+    pending_pairing: ipc::SharedPending,
 }
 
 #[derive(Serialize)]
@@ -1294,7 +1295,44 @@ fn revoke_paired_browser(state: State<'_, AppState>, id: String) -> Result<(), S
         .lock()
         .map_err(|_| "falha ao acessar lista de navegadores".to_owned())?;
     guard.retain(|b| b.id.to_string() != id);
+    persist_paired_browsers(&guard);
     Ok(())
+}
+
+#[tauri::command]
+fn get_pending_pairing(state: State<'_, AppState>) -> Option<ipc::PendingPairingView> {
+    state
+        .pending_pairing
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(ipc::PendingPairing::view))
+}
+
+#[tauri::command]
+fn cancel_pairing(state: State<'_, AppState>, app: tauri::AppHandle) {
+    if let Ok(mut g) = state.pending_pairing.lock() {
+        *g = None;
+    }
+    let _ = app.emit("pairing-finished", ());
+}
+
+fn paired_browsers_path() -> Option<PathBuf> {
+    session_data_dir().map(|d| d.join("paired-browsers.json"))
+}
+
+fn load_paired_browsers() -> Vec<PairedBrowser> {
+    paired_browsers_path()
+        .and_then(|p| fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn persist_paired_browsers(list: &[PairedBrowser]) {
+    if let (Some(path), Ok(bytes)) = (paired_browsers_path(), serde_json::to_vec_pretty(list))
+        && let Err(e) = write_private_file(&path, &bytes)
+    {
+        eprintln!("falha ao salvar navegadores pareados: {e}");
+    }
 }
 
 /// Ponto de entrada da aplicação Tauri.
@@ -1311,14 +1349,28 @@ pub fn run() {
         session,
         config,
         clipboard: ClipboardManager::new(),
-        paired_browsers: Mutex::new(Vec::new()),
+        paired_browsers: Arc::new(Mutex::new(load_paired_browsers())),
+        pending_pairing: Arc::new(Mutex::new(None)),
     };
+    let ipc_ctx_parts = (
+        Arc::clone(&state.paired_browsers),
+        Arc::clone(&state.pending_pairing),
+    );
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {
-            ipc::spawn(ipc_session);
+            let emit_handle = app.handle().clone();
+            ipc::spawn(ipc::IpcContext {
+                session: ipc_session,
+                paired: ipc_ctx_parts.0,
+                pending: ipc_ctx_parts.1,
+                notify: Arc::new(move |name, payload| {
+                    let _ = emit_handle.emit(name, payload);
+                }),
+                persist: Arc::new(persist_paired_browsers),
+            });
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 loop {
@@ -1385,6 +1437,8 @@ pub fn run() {
             get_favicon,
             list_paired_browsers,
             revoke_paired_browser,
+            get_pending_pairing,
+            cancel_pairing,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao executar aplicação BetterKeePass");

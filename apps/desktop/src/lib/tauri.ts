@@ -138,6 +138,12 @@ export interface PinSessionStatus {
   maxAttempts: number;
 }
 
+export interface PendingPairing {
+  browserId: string;
+  browserName: string;
+  code: string;
+}
+
 export interface PairedBrowser {
   id: string;
   name: string;
@@ -895,6 +901,25 @@ export const api = {
       return invoke('list_paired_browsers');
     }
     return mockBrowsers;
+  },
+  async getPendingPairing(): Promise<PendingPairing | null> {
+    if (hasTauri()) {
+      return invoke('get_pending_pairing');
+    }
+    return null;
+  },
+  async cancelPairing(): Promise<void> {
+    if (hasTauri()) {
+      await invoke('cancel_pairing');
+    }
+  },
+  async onPairingChanged(callback: () => void): Promise<() => void> {
+    if (!hasTauri()) return () => {};
+    const unlisteners = await Promise.all([
+      listen('pairing-requested', () => callback()),
+      listen('pairing-finished', () => callback()),
+    ]);
+    return () => unlisteners.forEach((fn) => fn());
   },
   async revokeBrowser(id: string): Promise<void> {
     if (hasTauri()) {

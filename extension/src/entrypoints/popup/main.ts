@@ -1,77 +1,202 @@
-import type { ClientRequest, HostResponse } from '../../lib/protocol';
+import { sendBkpRequest, type HostResponse, type LoginCandidate } from '../../lib/protocol';
 
-const statusBadge = document.getElementById('status-badge');
-const originLabel = document.getElementById('origin-label');
-const candidatesList = document.getElementById('candidates');
-const refreshBtn = document.getElementById('refresh-btn');
+const statusBadge = document.getElementById('status-badge') as HTMLElement;
+const originLabel = document.getElementById('origin-label') as HTMLElement;
+const view = document.getElementById('view') as HTMLElement;
+const refreshBtn = document.getElementById('refresh-btn') as HTMLButtonElement;
 
-// No Firefox, `chrome.*` usa callbacks (não retorna Promise); por isso o wrapper explícito.
-function requestBg(bkpRequest: ClientRequest): Promise<HostResponse> {
-  const offline = (message: string): HostResponse => ({
-    type: 'Error',
-    code: 'AppOffline',
-    message,
-  });
-  return new Promise((resolve) => {
-    try {
-      chrome.runtime.sendMessage({ bkpRequest }, (response?: HostResponse) => {
-        const err = chrome.runtime.lastError;
-        if (err) resolve(offline(err.message ?? 'Falha ao contatar a extensão'));
-        else resolve(response ?? offline('Sem resposta'));
-      });
-    } catch (e) {
-      resolve(offline(e instanceof Error ? e.message : 'Erro desconhecido'));
-    }
-  });
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> & { class?: string } = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  const { class: cls, ...rest } = props;
+  if (cls) node.className = cls;
+  Object.assign(node, rest);
+  node.append(...children);
+  return node;
 }
 
-function activeTabUrl(): Promise<string> {
+function setBadge(text: string, state: 'idle' | 'ok' | 'warn' | 'err', title = '') {
+  statusBadge.textContent = text;
+  statusBadge.dataset.state = state;
+  statusBadge.title = title;
+}
+
+function empty(title: string, text: string, ...extra: Node[]) {
+  view.replaceChildren(el('div', { class: 'empty' }, el('strong', {}, title), text, ...extra));
+}
+
+function browserName(): string {
+  const ua = navigator.userAgent;
+  if (ua.includes('Firefox/')) return 'Firefox';
+  if (ua.includes('Edg/')) return 'Edge';
+  if (ua.includes('Brave')) return 'Brave';
+  if (ua.includes('Chrome/')) return 'Chrome / Chromium';
+  return 'Navegador';
+}
+
+function activeTab(): Promise<{ id?: number; url: string }> {
   return new Promise((resolve) => {
     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      resolve(tabs?.[0]?.url ?? '');
+      resolve({ id: tabs?.[0]?.id, url: tabs?.[0]?.url ?? '' });
     });
   });
 }
 
-async function refresh() {
-  if (!statusBadge || !originLabel || !candidatesList) return;
-  const ping = await requestBg({ type: 'Ping' });
-  if (ping.type === 'Pong') {
-    statusBadge.textContent = ping.vault_unlocked ? 'Desbloqueado' : 'Bloqueado';
-    statusBadge.dataset.state = ping.vault_unlocked ? 'ok' : 'warn';
-  } else {
-    statusBadge.textContent = 'Offline';
-    statusBadge.title = ping.type === 'Error' ? ping.message : '';
-    statusBadge.dataset.state = 'err';
-  }
-
-  const tabUrl = await activeTabUrl();
-  let origin = '';
+function originOf(url: string): string {
   try {
-    origin = tabUrl ? new URL(tabUrl).origin : '';
+    const o = new URL(url);
+    return o.protocol === 'https:' || o.hostname === 'localhost' ? o.origin : '';
   } catch {
-    origin = '';
-  }
-  if (origin === 'null') origin = '';
-  originLabel.textContent = origin || 'Sem página ativa';
-  candidatesList.replaceChildren();
-
-  if (!origin) return;
-  const logins = await requestBg({ type: 'GetLogins', origin });
-  if (logins.type === 'Logins') {
-    for (const item of logins.candidates) {
-      const li = document.createElement('li');
-      li.textContent = `${item.title} — ${item.username}`;
-      candidatesList.appendChild(li);
-    }
+    return '';
   }
 }
 
-refreshBtn?.addEventListener('click', () => {
-  void refresh().catch(console.error);
-});
+function showPairing() {
+  setBadge('Não pareado', 'warn');
+  const btn = el('button', { class: 'btn', type: 'button' }, 'Parear com o BetterKeePass');
+  btn.addEventListener('click', () => void startPairing(btn));
+  empty(
+    'Pareie este navegador',
+    'Um código de 6 dígitos aparecerá no app desktop. Digite-o aqui para autorizar.',
+    btn,
+  );
+}
 
+async function startPairing(btn: HTMLButtonElement) {
+  btn.disabled = true;
+  const resp = await sendBkpRequest({
+    type: 'PairInit',
+    browser_name: browserName(),
+    client_public_key_b64: '', // o app usa a chave autenticada pelo handshake Noise
+  });
+  if (resp.type !== 'PairChallenge') {
+    btn.disabled = false;
+    view.append(el('p', { class: 'error' }, resp.type === 'Error' ? resp.message : 'Falha ao iniciar'));
+    return;
+  }
+  const browserId = resp.challenge.browserId;
+  const input = el('input', {
+    class: 'code-input',
+    type: 'text',
+    inputMode: 'numeric',
+    maxLength: 6,
+    placeholder: '••••••',
+    autocomplete: 'off',
+  });
+  const confirm = el('button', { class: 'btn', type: 'button' }, 'Confirmar');
+  const error = el('p', { class: 'error' });
+  const submit = async () => {
+    if (input.value.trim().length !== 6) return;
+    confirm.disabled = true;
+    const r = await sendBkpRequest({
+      type: 'PairConfirm',
+      browser_id: browserId,
+      confirmation_code: input.value.trim(),
+    });
+    if (r.type === 'Paired') {
+      await refresh();
+    } else {
+      confirm.disabled = false;
+      error.textContent = r.type === 'Error' ? r.message : 'Falha ao confirmar';
+      input.select();
+    }
+  };
+  confirm.addEventListener('click', () => void submit());
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void submit();
+  });
+  view.replaceChildren(
+    el(
+      'div',
+      { class: 'pair' },
+      el('strong', {}, 'Digite o código mostrado no app desktop'),
+      input,
+      error,
+      confirm,
+    ),
+  );
+  input.focus();
+}
+
+async function fill(tabId: number | undefined, candidate: LoginCandidate) {
+  if (tabId === undefined) return;
+  chrome.tabs.sendMessage(tabId, { bkpFill: candidate }, () => {
+    void chrome.runtime.lastError; // sem content script na aba: ignora
+    window.close();
+  });
+}
+
+function renderCandidates(
+  origin: string,
+  tabId: number | undefined,
+  candidates: LoginCandidate[],
+) {
+  if (candidates.length === 0) {
+    empty('Nenhuma entrada', 'Não há entradas no cofre para este site.');
+    return;
+  }
+  const list = el('ul', { class: 'list' });
+  for (const c of candidates) {
+    const row = el(
+      'button',
+      { class: 'item', type: 'button' },
+      el('span', { class: 'avatar' }, (c.title || c.username || '?').charAt(0).toUpperCase()),
+      el(
+        'span',
+        { class: 'meta' },
+        el('span', { class: 't' }, c.title || '(sem título)'),
+        el('span', { class: 'u' }, c.username),
+      ),
+    );
+    row.addEventListener('click', async () => {
+      // A senha só trafega agora, após o clique do usuário.
+      const r = await sendBkpRequest({ type: 'GetCredential', entry_uuid: c.entryUuid, origin });
+      if (r.type === 'Credential') await fill(tabId, r.candidate);
+      else empty('Não foi possível obter a entrada', r.type === 'Error' ? r.message : '');
+    });
+    list.append(el('li', {}, row));
+  }
+  view.replaceChildren(list);
+}
+
+async function refresh() {
+  setBadge('Verificando…', 'idle');
+  view.replaceChildren();
+  const tab = await activeTab();
+  const origin = originOf(tab.url);
+  originLabel.textContent = origin ? new URL(origin).host : 'Sem página compatível';
+
+  const ping: HostResponse = await sendBkpRequest({ type: 'Ping' });
+  if (ping.type !== 'Pong') {
+    setBadge('Offline', 'err', ping.type === 'Error' ? ping.message : '');
+    empty(
+      'App desktop indisponível',
+      'Abra o BetterKeePass para usar a extensão.',
+      ...(ping.type === 'Error' ? [el('small', {}, ping.message)] : []),
+    );
+    return;
+  }
+  if (!ping.paired) return showPairing();
+  if (!ping.vault_unlocked) {
+    setBadge('Bloqueado', 'warn');
+    empty('Cofre bloqueado', 'Desbloqueie o cofre no app desktop e clique em Atualizar.');
+    return;
+  }
+  setBadge('Desbloqueado', 'ok');
+  if (!origin) {
+    empty('Página não compatível', 'Abra um site https para ver as entradas.');
+    return;
+  }
+  const logins = await sendBkpRequest({ type: 'GetLogins', origin });
+  if (logins.type === 'Logins') renderCandidates(origin, tab.id, logins.candidates);
+  else empty('Erro ao buscar entradas', logins.type === 'Error' ? logins.message : '');
+}
+
+refreshBtn.addEventListener('click', () => void refresh().catch(console.error));
 void refresh().catch((e: unknown) => {
-  if (statusBadge) statusBadge.textContent = 'Erro';
+  setBadge('Erro', 'err', String(e));
   console.error(e);
 });

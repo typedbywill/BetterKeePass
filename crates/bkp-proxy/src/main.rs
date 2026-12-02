@@ -53,7 +53,9 @@ fn forward_to_app(payload: &[u8]) -> Result<Vec<u8>, String> {
         )
     })?;
 
-    let mut session = NoiseSession::new_initiator().map_err(|e| e.to_string())?;
+    let (private, public) = load_or_create_identity()?;
+    let mut session = NoiseSession::new_initiator_with_keypair(&private, &public)
+        .map_err(|e| e.to_string())?;
     let m1 = session.write_handshake(&[]).map_err(|e| e.to_string())?;
     write_frame(&mut stream, &m1).map_err(|e| e.to_string())?;
     let m2 = read_frame(&mut stream).map_err(|e| e.to_string())?;
@@ -85,4 +87,38 @@ fn resolve_socket_path() -> PathBuf {
         return PathBuf::from(runtime_dir).join("betterkeepass.sock");
     }
     std::env::temp_dir().join("betterkeepass.sock")
+}
+
+/// Chave estática X25519 do proxy (identidade do navegador pareado), em `proxy.key` (modo `0600`).
+/// Formato: 32 bytes privados seguidos de 32 bytes públicos.
+#[cfg(unix)]
+fn load_or_create_identity() -> Result<(Vec<u8>, Vec<u8>), String> {
+    use std::{fs, io::Write, os::unix::fs::OpenOptionsExt};
+
+    let dir = if let Ok(x) = std::env::var("XDG_DATA_HOME")
+        && !x.trim().is_empty()
+    {
+        PathBuf::from(x).join("betterkeepass")
+    } else {
+        let home = std::env::var("HOME").map_err(|_| "HOME não definido".to_owned())?;
+        PathBuf::from(home).join(".local/share/betterkeepass")
+    };
+    let path = dir.join("proxy.key");
+    if let Ok(bytes) = fs::read(&path)
+        && bytes.len() == 64
+    {
+        return Ok((bytes[..32].to_vec(), bytes[32..].to_vec()));
+    }
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let (private, public) = NoiseSession::generate_static_keypair().map_err(|e| e.to_string())?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    file.write_all(&[private.as_slice(), public.as_slice()].concat())
+        .map_err(|e| e.to_string())?;
+    Ok((private, public))
 }

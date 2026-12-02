@@ -9,14 +9,23 @@
   <body>
     <main class="popup">
       <header class="header">
-        <h1>BetterKeePass</h1>
-        <span id="status-badge" class="badge">Verificando...</span>
+        <div class="brand">
+          <img src="/icon.svg" alt="" width="22" height="22" />
+          <h1>BetterKeePass</h1>
+        </div>
+        <span id="status-badge" class="badge" data-state="idle">Verificando…</span>
       </header>
-      <p id="origin-label" class="muted"></p>
-      <div class="actions">
-        <button id="refresh-btn" type="button">Atualizar</button>
-      </div>
-      <ul id="candidates" class="list"></ul>
+
+      <section class="site" aria-label="Site atual">
+        <span class="site-label">Site atual</span>
+        <p id="origin-label" class="site-origin">—</p>
+      </section>
+
+      <section id="view" class="view" aria-live="polite"></section>
+
+      <footer class="footer">
+        <button id="refresh-btn" type="button" class="btn btn-ghost">Atualizar</button>
+      </footer>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>
