@@ -24,7 +24,7 @@ use crate::UnlockedVault;
 pub(crate) type SharedSession = Arc<Mutex<Option<UnlockedVault>>>;
 
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
-const PAIRING_TTL: Duration = Duration::from_secs(120);
+const PAIRING_TTL: Duration = Duration::from_secs(300);
 const MAX_CODE_ATTEMPTS: u8 = 3;
 
 /// Pedido de pareamento aguardando o código digitado na extensão.

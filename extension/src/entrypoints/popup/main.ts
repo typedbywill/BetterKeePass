@@ -54,8 +54,42 @@ function originOf(url: string): string {
   }
 }
 
-function showPairing() {
+const PAIR_KEY = 'bkpPendingPairing';
+// Mesmo TTL do app desktop (PAIRING_TTL em ipc.rs).
+const PAIR_TTL_MS = 5 * 60 * 1000;
+
+interface StoredPairing {
+  browserId: string;
+  createdAt: number;
+  draft: string;
+}
+
+async function loadPairing(): Promise<StoredPairing | null> {
+  const got = await chrome.storage.local.get(PAIR_KEY);
+  const p = got[PAIR_KEY] as StoredPairing | undefined;
+  if (!p || Date.now() - p.createdAt > PAIR_TTL_MS) {
+    if (p) await chrome.storage.local.remove(PAIR_KEY);
+    return null;
+  }
+  return p;
+}
+
+async function savePairing(p: StoredPairing) {
+  await chrome.storage.local.set({ [PAIR_KEY]: p });
+}
+
+async function clearPairing() {
+  await chrome.storage.local.remove(PAIR_KEY);
+}
+
+async function showPairing() {
   setBadge('Não pareado', 'warn');
+  // O popup fecha ao trocar de janela: retoma o pedido em andamento em vez de gerar outro código.
+  const pending = await loadPairing();
+  if (pending) {
+    showCodeEntry(pending);
+    return;
+  }
   const btn = el('button', { class: 'btn', type: 'button' }, 'Parear com o BetterKeePass');
   btn.addEventListener('click', () => void startPairing(btn));
   empty(
@@ -77,7 +111,12 @@ async function startPairing(btn: HTMLButtonElement) {
     view.append(el('p', { class: 'error' }, resp.type === 'Error' ? resp.message : 'Falha ao iniciar'));
     return;
   }
-  const browserId = resp.challenge.browserId;
+  const pending: StoredPairing = { browserId: resp.challenge.browserId, createdAt: Date.now(), draft: '' };
+  await savePairing(pending);
+  showCodeEntry(pending);
+}
+
+function showCodeEntry(pending: StoredPairing) {
   const input = el('input', {
     class: 'code-input',
     type: 'text',
@@ -85,18 +124,26 @@ async function startPairing(btn: HTMLButtonElement) {
     maxLength: 6,
     placeholder: '••••••',
     autocomplete: 'off',
+    value: pending.draft,
   });
   const confirm = el('button', { class: 'btn', type: 'button' }, 'Confirmar');
+  const renew = el('button', { class: 'btn btn-ghost', type: 'button' }, 'Gerar novo código');
   const error = el('p', { class: 'error' });
+  input.addEventListener('input', () => {
+    input.value = input.value.replace(/\D/g, '');
+    pending.draft = input.value;
+    void savePairing(pending);
+  });
   const submit = async () => {
     if (input.value.trim().length !== 6) return;
     confirm.disabled = true;
     const r = await sendBkpRequest({
       type: 'PairConfirm',
-      browser_id: browserId,
+      browser_id: pending.browserId,
       confirmation_code: input.value.trim(),
     });
     if (r.type === 'Paired') {
+      await clearPairing();
       await refresh();
     } else {
       confirm.disabled = false;
@@ -105,6 +152,10 @@ async function startPairing(btn: HTMLButtonElement) {
     }
   };
   confirm.addEventListener('click', () => void submit());
+  renew.addEventListener('click', async () => {
+    await clearPairing();
+    await showPairing();
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void submit();
   });
@@ -116,6 +167,7 @@ async function startPairing(btn: HTMLButtonElement) {
       input,
       error,
       confirm,
+      renew,
     ),
   );
   input.focus();
@@ -180,6 +232,7 @@ async function refresh() {
     return;
   }
   if (!ping.paired) return showPairing();
+  await clearPairing();
   if (!ping.vault_unlocked) {
     setBadge('Bloqueado', 'warn');
     empty('Cofre bloqueado', 'Desbloqueie o cofre no app desktop e clique em Atualizar.');
