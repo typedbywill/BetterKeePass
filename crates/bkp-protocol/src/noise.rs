@@ -57,7 +57,10 @@ impl NoiseSession {
     }
 
     /// Cria um iniciador usando uma chave estática persistida (identidade estável do navegador).
-    pub fn new_initiator_with_keypair(private: &[u8], public: &[u8]) -> Result<Self, ProtocolError> {
+    pub fn new_initiator_with_keypair(
+        private: &[u8],
+        public: &[u8],
+    ) -> Result<Self, ProtocolError> {
         let hs = Builder::new(NOISE_PATTERN.parse()?)
             .local_private_key(private)?
             .build_initiator()?;

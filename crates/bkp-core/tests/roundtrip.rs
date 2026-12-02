@@ -168,7 +168,7 @@ fn roundtrip_save_to_bytes_and_open_from_bytes() {
     let kdbx_bytes = vault
         .save_to_bytes(Some(pw.clone()), Some(keyfile))
         .unwrap();
-    assert!(!kdbx_bytes.is_empty());
+    assert_ne!(kdbx_bytes.len(), 0);
 
     assert!(
         Vault::open_from_bytes(

@@ -1,0 +1,37 @@
+{
+  "name": "betterkeepass",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Comandos de desenvolvimento, build e release do BetterKeePass",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "setup": "pnpm -C apps/desktop install --frozen-lockfile && pnpm -C extension install --frozen-lockfile && cargo fetch",
+    "dev": "pnpm run dev:desktop",
+    "dev:desktop": "pnpm -C apps/desktop tauri dev",
+    "dev:extension": "pnpm -C extension dev",
+    "dev:extension:firefox": "pnpm -C extension exec wxt -b firefox",
+    "dev:cli": "cargo run -p bkp-cli --",
+    "dev:android": "echo 'Android: abra apps/android no Android Studio (ou rode pnpm run build:android:debug)'",
+
+    "build": "pnpm run build:cli && pnpm run build:desktop && pnpm run build:extension && pnpm run build:android:debug",
+    "build:cli": "cargo build --release --locked -p bkp-cli -p bkp-proxy",
+    "build:desktop": "pnpm -C apps/desktop tauri build",
+    "build:extension": "pnpm -C extension build && pnpm -C extension build:firefox",
+    "build:android": "cd apps/android && gradle :app:assembleRelease :app:bundleRelease --no-daemon",
+    "build:android:debug": "cd apps/android && gradle :app:assembleDebug --no-daemon",
+
+    "test": "pnpm run test:rust && pnpm run test:desktop && pnpm run test:extension && pnpm run test:android",
+    "test:rust": "cargo test --workspace",
+    "test:desktop": "pnpm -C apps/desktop typecheck && pnpm -C apps/desktop test",
+    "test:extension": "pnpm -C extension typecheck && pnpm -C extension test",
+    "test:android": "cd apps/android && gradle :app:testDebugUnitTest --no-daemon",
+
+    "lint": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "check": "pnpm run lint && pnpm run test",
+
+    "release:version": "scripts/set-version.sh",
+    "release": "scripts/release.sh",
+    "publish": "scripts/publish.sh",
+    "package:local": "pnpm run build:cli && pnpm run build:desktop && pnpm run build:android && pnpm run build:extension"
+  }
+}

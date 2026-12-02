@@ -23,6 +23,9 @@ use crate::{
 const RECYCLE_BIN_NAME: &str = "Recycle Bin";
 
 /// Metadados públicos de uma entrada (não contém senha, seed TOTP nem chaves privadas).
+// Os `has_*` são parte do contrato serializado (FFI, desktop e extensão); manter flags
+// individuais evita quebrar o JSON consumido pelos clientes.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EntrySummary {

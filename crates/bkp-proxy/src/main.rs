@@ -54,8 +54,8 @@ fn forward_to_app(payload: &[u8]) -> Result<Vec<u8>, String> {
     })?;
 
     let (private, public) = load_or_create_identity()?;
-    let mut session = NoiseSession::new_initiator_with_keypair(&private, &public)
-        .map_err(|e| e.to_string())?;
+    let mut session =
+        NoiseSession::new_initiator_with_keypair(&private, &public).map_err(|e| e.to_string())?;
     let m1 = session.write_handshake(&[]).map_err(|e| e.to_string())?;
     write_frame(&mut stream, &m1).map_err(|e| e.to_string())?;
     let m2 = read_frame(&mut stream).map_err(|e| e.to_string())?;
