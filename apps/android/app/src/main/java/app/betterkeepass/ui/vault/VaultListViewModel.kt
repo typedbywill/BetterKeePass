@@ -47,6 +47,8 @@ class VaultListViewModel @Inject constructor(
     val faviconsEnabled: StateFlow<Boolean> = settings.fetchFavicons
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    val isOffline: StateFlow<Boolean> = repository.isOffline
+
     private var loadJob: Job? = null
 
     init {
@@ -92,6 +94,11 @@ class VaultListViewModel @Inject constructor(
                 _uiState.update { it.copy(isLoading = false) }
             }
         }
+    }
+
+    /** Puxa mudanças do arquivo/servidor agora; o evento de sync recarrega a lista se algo mudou. */
+    fun syncNow() {
+        viewModelScope.launch { runCatching { repository.syncFromRemote() } }
     }
 
     fun onQueryChange(query: String) {

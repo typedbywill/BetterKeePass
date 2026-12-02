@@ -29,6 +29,27 @@ pub enum BkpError {
     /// Cofre já bloqueado na sessão atual.
     #[error("cofre bloqueado")]
     Locked,
+    /// Servidor inacessível (rede, DNS, timeout, erro 5xx).
+    #[error("servidor indisponível: {msg}")]
+    Network { msg: String },
+    /// Usuário ou senha do servidor recusados.
+    #[error("credenciais do servidor recusadas")]
+    AuthFailed,
+}
+
+impl From<bkp_storage::StorageError> for BkpError {
+    fn from(err: bkp_storage::StorageError) -> Self {
+        use bkp_storage::StorageError as E;
+        match err {
+            E::Core(e) => Self::from(e),
+            E::Io(e) => Self::Io { msg: e.to_string() },
+            E::Random(e) => Self::Io { msg: e.to_string() },
+            E::Unauthorized => Self::AuthFailed,
+            E::InvalidConfig(msg) => Self::InvalidInput { msg },
+            E::TooManyConflicts => Self::Io { msg: err.to_string() },
+            E::Unavailable(msg) => Self::Network { msg },
+        }
+    }
 }
 
 impl From<CoreError> for BkpError {

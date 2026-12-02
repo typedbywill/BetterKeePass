@@ -96,6 +96,12 @@ class UnlockViewModel @Inject constructor(
                 _uiState.update { it.copy(errorResId = R.string.unlock_error_wrong_key) }
             } catch (_: BkpException.Corrupt) {
                 _uiState.update { it.copy(errorResId = R.string.unlock_error_corrupt) }
+            } catch (_: BkpException.AuthFailed) {
+                _uiState.update { it.copy(errorResId = R.string.unlock_error_server_auth) }
+            } catch (e: BkpException.Network) {
+                _uiState.update {
+                    it.copy(errorResId = R.string.unlock_error_network, errorDetail = e.localizedMessage)
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(errorResId = R.string.unlock_error_io, errorDetail = e.localizedMessage)

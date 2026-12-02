@@ -16,12 +16,16 @@ path = "src/bin/uniffi_bindgen.rs"
 [dependencies]
 bkp-core.workspace = true
 bkp-passkey.workspace = true
+bkp-storage.workspace = true
 keepass.workspace = true
 secrecy.workspace = true
 thiserror.workspace = true
 uniffi = { version = "0.33", features = ["cli"] }
 uuid.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+bkp-storage = { workspace = true, features = ["testing"] }
 
 [lints.rust]
 # O scaffolding gerado pelas proc-macros do UniFFI emite #[unsafe(no_mangle)] e símbolos FFI extern "C".

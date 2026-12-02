@@ -461,3 +461,54 @@ impl PasskeyInfoDto {
         }
     }
 }
+
+/// Servidor WebDAV/Nextcloud onde o `.kdbx` vive (a senha do servidor é passada à parte).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct WebDavProfileDto {
+    /// Identificador estável (usado no nome do cache offline).
+    pub id: String,
+    /// URL completa do arquivo `.kdbx`.
+    pub url: String,
+    pub username: String,
+    /// Permite `http://` fora de loopback.
+    pub allow_insecure_http: bool,
+}
+
+/// Resultado de um ciclo de sincronização remota.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SyncStatusDto {
+    UpToDate,
+    Pulled,
+    Pushed,
+    /// Sem acesso ao servidor: alterações ficaram no cache local.
+    Offline,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncReportDto {
+    pub status: SyncStatusDto,
+    pub added: u32,
+    pub updated: u32,
+    pub deleted: u32,
+    pub moved: u32,
+    pub siblings_merged: u32,
+}
+
+impl From<bkp_storage::SyncReport> for SyncReportDto {
+    fn from(r: bkp_storage::SyncReport) -> Self {
+        let n = |v: usize| u32::try_from(v).unwrap_or(u32::MAX);
+        Self {
+            status: match r.status {
+                bkp_storage::SyncStatus::UpToDate => SyncStatusDto::UpToDate,
+                bkp_storage::SyncStatus::Pulled => SyncStatusDto::Pulled,
+                bkp_storage::SyncStatus::Pushed => SyncStatusDto::Pushed,
+                bkp_storage::SyncStatus::Offline => SyncStatusDto::Offline,
+            },
+            added: n(r.merge.added),
+            updated: n(r.merge.updated),
+            deleted: n(r.merge.deleted),
+            moved: n(r.merge.moved),
+            siblings_merged: n(r.siblings_merged),
+        }
+    }
+}

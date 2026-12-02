@@ -9,6 +9,9 @@ mod error;
 mod local;
 #[cfg(feature = "webdav")]
 mod webdav;
+/// Servidor WebDAV simulado para testes.
+#[cfg(feature = "testing")]
+pub mod testing;
 
 pub use cache::{CachedVault, OfflineCache};
 pub use engine::{Credentials, OpenSource, SyncEngine, SyncReport, SyncStatus};

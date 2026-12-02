@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -75,6 +76,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.betterkeepass.R
+import app.betterkeepass.data.RemoteUris
 import app.betterkeepass.ui.components.BrandIcon
 import app.betterkeepass.ui.components.PasswordField
 import app.betterkeepass.ui.components.StrengthMeter
@@ -95,6 +97,7 @@ fun UnlockScreen(
     var password by remember(uiState.selectedUri) { mutableStateOf("") }
     var showCreateSheet by remember { mutableStateOf(false) }
     var showVaultSheet by remember { mutableStateOf(false) }
+    var showServersSheet by remember { mutableStateOf(false) }
     var pendingCreateName by remember { mutableStateOf("BetterKeePass") }
     var pendingCreatePassword by remember { mutableStateOf("") }
 
@@ -345,6 +348,11 @@ fun UnlockScreen(
                     onClick = { pick(openVault) },
                 )
                 SheetRow(
+                    icon = Icons.Outlined.Cloud,
+                    title = stringResource(R.string.unlock_server),
+                    onClick = { pick { showServersSheet = true } },
+                )
+                SheetRow(
                     icon = Icons.Outlined.Add,
                     title = stringResource(R.string.unlock_create_vault),
                     onClick = { pick { showCreateSheet = true } },
@@ -356,6 +364,16 @@ fun UnlockScreen(
                 )
             }
         }
+    }
+
+    if (showServersSheet) {
+        RemoteServersSheet(
+            onDismiss = { showServersSheet = false },
+            onSelect = { profile ->
+                showServersSheet = false
+                viewModel.selectVault(RemoteUris.uriFor(profile.id), profile.name)
+            },
+        )
     }
 
     if (showCreateSheet) {

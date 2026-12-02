@@ -334,6 +334,7 @@ version = "0.1.0"
 dependencies = [
  "bkp-core",
  "bkp-passkey",
+ "bkp-storage",
  "keepass",
  "secrecy",
  "thiserror",
@@ -404,6 +405,7 @@ dependencies = [
  "attohttpc",
  "base64 0.22.1",
  "bkp-core",
+ "bkp-storage",
  "getrandom 0.4.3",
  "secrecy",
  "serde",

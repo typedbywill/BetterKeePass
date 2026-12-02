@@ -21,7 +21,7 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bkp_settings")
+internal val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bkp_settings")
 
 data class RecentVault(
     val uri: String,

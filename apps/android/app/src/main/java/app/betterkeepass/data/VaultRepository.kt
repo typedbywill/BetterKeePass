@@ -32,7 +32,9 @@ import uniffi.bkp_ffi.PasskeyAssertionResultDto
 import uniffi.bkp_ffi.PasskeyCreateRequestDto
 import uniffi.bkp_ffi.PasskeyCreateResultDto
 import uniffi.bkp_ffi.PasskeyInfoDto
+import uniffi.bkp_ffi.SyncStatusDto
 import uniffi.bkp_ffi.VaultHandle
+import uniffi.bkp_ffi.WebDavProfileDto
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -48,6 +50,8 @@ sealed interface VaultSessionState {
         val displayName: String,
         val handle: VaultHandle,
         val snapshot: FileSnapshotMeta,
+        /** Id do perfil quando o cofre vive em um servidor WebDAV (a sincronização é feita pelo Rust). */
+        val remoteProfileId: String? = null,
     ) : VaultSessionState
 }
 
@@ -82,6 +86,7 @@ fun MergeReportDto.changed(): Boolean = added + updated + deleted + moved > 0u
 class VaultRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
+    private val remoteProfiles: RemoteProfileStore,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _session = MutableStateFlow<VaultSessionState>(VaultSessionState.Locked)
@@ -94,6 +99,11 @@ class VaultRepository @Inject constructor(
 
     /** Emitido quando um merge trouxe alterações de fora (a UI recarrega as listas). */
     val syncEvents: SharedFlow<MergeReportDto> = _syncEvents.asSharedFlow()
+
+    private val _isOffline = MutableStateFlow(false)
+
+    /** `true` quando o cofre está em um servidor que não responde (alterações ficam no cache local). */
+    val isOffline: StateFlow<Boolean> = _isOffline.asStateFlow()
 
     @Volatile
     private var lastBackgroundMs: Long = 0L
@@ -109,6 +119,7 @@ class VaultRepository @Inject constructor(
         password: String?,
         keyfileBytes: ByteArray?,
     ): VaultSessionState.Unlocked {
+        if (RemoteUris.isRemote(uri)) return openRemoteVault(uri, password, keyfileBytes)
         // Metadados ANTES do conteúdo: se o arquivo mudar no meio, o próximo salvar detecta e mescla.
         val meta = withContext(Dispatchers.IO) { readFileMeta(uri) }
         val bytes = withContext(Dispatchers.IO) { readUriBytes(uri) }
@@ -129,6 +140,42 @@ class VaultRepository @Inject constructor(
         )
         _session.value = unlocked
         settings.addRecentVault(uri.toString(), displayName)
+        return unlocked
+    }
+
+    private suspend fun openRemoteVault(
+        uri: Uri,
+        password: String?,
+        keyfileBytes: ByteArray?,
+    ): VaultSessionState.Unlocked {
+        val id = RemoteUris.profileIdOf(uri) ?: throw IllegalArgumentException("URI de servidor inválida: $uri")
+        val profile = remoteProfiles.get(id) ?: throw IllegalStateException("Servidor não encontrado.")
+        val serverPassword = remoteProfiles.password(id)
+            ?: throw IllegalStateException("A senha do servidor não está salva; edite o servidor e informe-a de novo.")
+        val cacheDir = java.io.File(context.filesDir, "remote-cache").apply { mkdirs() }.absolutePath
+
+        val handle = withContext(Dispatchers.IO) {
+            VaultHandle.openWebdav(
+                WebDavProfileDto(profile.id, profile.url, profile.username, profile.allowInsecureHttp),
+                serverPassword,
+                cacheDir,
+                password,
+                keyfileBytes,
+            )
+        }
+        _isOffline.value = handle.openedOffline()
+        cachedPasswordForMerge = password
+        cachedKeyfileForMerge = keyfileBytes?.copyOf()
+
+        val unlocked = VaultSessionState.Unlocked(
+            uri = uri,
+            displayName = profile.name,
+            handle = handle,
+            snapshot = FileSnapshotMeta(null, null),
+            remoteProfileId = id,
+        )
+        _session.value = unlocked
+        settings.addRecentVault(uri.toString(), profile.name)
         return unlocked
     }
 
@@ -168,6 +215,8 @@ class VaultRepository @Inject constructor(
     suspend fun saveVault(): SaveResult = saveMutex.withLock { saveLocked() }
 
     private suspend fun saveLocked(): SaveResult {
+        val first = unlocked()
+        if (first.remoteProfileId != null) return saveRemote(first)
         var merged: MergeReportDto? = null
         repeat(MAX_SAVE_ATTEMPTS) {
             val current = unlocked()
@@ -197,12 +246,33 @@ class VaultRepository @Inject constructor(
         throw IllegalStateException("O arquivo continua sendo alterado por outro app; tente novamente.")
     }
 
+    /** Servidor: o Rust mescla o que mudou lá, grava com `If-Match` e guarda offline se não houver rede. */
+    private suspend fun saveRemote(current: VaultSessionState.Unlocked): SaveResult {
+        val report = runRemoteSync(current, dirty = true)
+        return if (report.changed()) SaveResult.Merged(report) else SaveResult.Saved
+    }
+
+    private suspend fun runRemoteSync(current: VaultSessionState.Unlocked, dirty: Boolean): MergeReportDto {
+        val r = withContext(Dispatchers.IO) { current.handle.syncRemote(dirty) }
+        _isOffline.value = r.status == SyncStatusDto.OFFLINE
+        val report = MergeReportDto(
+            added = r.added,
+            updated = r.updated,
+            deleted = r.deleted,
+            moved = r.moved,
+            unchanged = 0u,
+        )
+        if (report.changed()) _syncEvents.tryEmit(report)
+        return report
+    }
+
     /**
      * Traz para o cofre aberto o que mudou no arquivo por fora. Grava só se absorveu cópias
      * conflitantes (para não gerar uma nova sincronização à toa). Devolve `null` se nada mudou.
      */
     suspend fun syncFromRemote(): MergeReportDto? = saveMutex.withLock {
         val current = _session.value as? VaultSessionState.Unlocked ?: return@withLock null
+        if (current.remoteProfileId != null) return@withLock syncFromServer(current)
         val remoteMeta = withContext(Dispatchers.IO) { readFileMeta(current.uri) }
         val remoteChanged = hasConflict(current.snapshot, remoteMeta)
         val copies = listConflictCopies(current)
@@ -215,6 +285,16 @@ class VaultRepository @Inject constructor(
         _session.value = current.copy(snapshot = remoteMeta)
         if (report != null && report.changed()) _syncEvents.tryEmit(report)
         report
+    }
+
+    private suspend fun syncFromServer(current: VaultSessionState.Unlocked): MergeReportDto? {
+        val needs = try {
+            withContext(Dispatchers.IO) { current.handle.remoteNeedsSync() }
+        } catch (_: BkpException.Network) {
+            _isOffline.value = true
+            return null
+        }
+        return if (needs) runRemoteSync(current, dirty = false) else null.also { _isOffline.value = false }
     }
 
     /** Mescla o arquivo (se mudou) e as cópias conflitantes no cofre aberto. */
@@ -289,6 +369,7 @@ class VaultRepository @Inject constructor(
         if (current is VaultSessionState.Unlocked) {
             current.handle.lock()
         }
+        _isOffline.value = false
         cachedPasswordForMerge = null
         cachedKeyfileForMerge?.fill(0)
         cachedKeyfileForMerge = null

@@ -13,6 +13,9 @@ use bkp_passkey::{
     GetAssertionRequest, PASSKEY_TAG, create_credential, find_in_vault, get_assertion,
     store_in_vault, update_sign_count_in_vault,
 };
+use bkp_storage::{
+    Credentials, OfflineCache, OpenSource, Storage, SyncEngine, WebDav, WebDavConfig,
+};
 use secrecy::{ExposeSecret, SecretString};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -26,6 +29,31 @@ struct VaultSession {
     vault: Vault,
     password: Option<SecretString>,
     keyfile_bytes: Option<Zeroizing<Vec<u8>>>,
+    /// Presente quando o cofre vive em um servidor WebDAV.
+    remote: Option<RemoteSync>,
+}
+
+struct RemoteSync {
+    engine: SyncEngine<Box<dyn Storage>>,
+    opened_offline: bool,
+}
+
+impl VaultSession {
+    fn credentials(&self) -> Credentials {
+        Credentials {
+            password: self.password.clone(),
+            keyfile: self.keyfile_bytes.as_deref().cloned(),
+        }
+    }
+}
+
+fn webdav_from(profile: &WebDavProfileDto, backend_password: String) -> Result<WebDav, BkpError> {
+    Ok(WebDav::new(&WebDavConfig {
+        url: profile.url.clone(),
+        username: profile.username.clone(),
+        password: SecretString::from(backend_password),
+        allow_insecure_http: profile.allow_insecure_http,
+    })?)
 }
 
 /// Handle thread-safe para um cofre `.kdbx` aberto em memória.
@@ -52,6 +80,7 @@ impl VaultHandle {
                 vault,
                 password: secret_pw,
                 keyfile_bytes: kf,
+                remote: None,
             })),
         }))
     }
@@ -74,8 +103,94 @@ impl VaultHandle {
                 vault,
                 password: secret_pw,
                 keyfile_bytes: kf,
+                remote: None,
             })),
         }))
+    }
+
+    /// Abre um cofre em servidor WebDAV/Nextcloud. Se o servidor estiver indisponível, abre a última
+    /// cópia em `cache_dir` (consulte [`opened_offline`](Self::opened_offline)).
+    #[uniffi::constructor]
+    pub fn open_webdav(
+        profile: WebDavProfileDto,
+        backend_password: String,
+        cache_dir: String,
+        password: Option<String>,
+        keyfile_bytes: Option<Vec<u8>>,
+    ) -> Result<Arc<Self>, BkpError> {
+        let secret_pw = password.filter(|p| !p.is_empty()).map(SecretString::from);
+        let kf = keyfile_bytes.filter(|b| !b.is_empty()).map(Zeroizing::new);
+        let creds = Credentials {
+            password: secret_pw.clone(),
+            keyfile: kf.as_deref().cloned(),
+        };
+        let storage: Box<dyn Storage> = Box::new(webdav_from(&profile, backend_password)?);
+        let cache = OfflineCache::new(cache_dir, &profile.id);
+        let (vault, engine, source) = SyncEngine::open_cached(storage, &creds, cache)?;
+        Ok(Arc::new(Self {
+            session: Mutex::new(Some(VaultSession {
+                vault,
+                password: secret_pw,
+                keyfile_bytes: kf,
+                remote: Some(RemoteSync {
+                    engine,
+                    opened_offline: source == OpenSource::Cache,
+                }),
+            })),
+        }))
+    }
+
+    /// Indica se o cofre vive em um servidor.
+    #[must_use]
+    pub fn is_remote(&self) -> bool {
+        self.session
+            .lock()
+            .is_ok_and(|g| g.as_ref().is_some_and(|s| s.remote.is_some()))
+    }
+
+    /// `true` se foi aberto da cópia local por falta de conexão.
+    #[must_use]
+    pub fn opened_offline(&self) -> bool {
+        self.session.lock().is_ok_and(|g| {
+            g.as_ref()
+                .and_then(|s| s.remote.as_ref())
+                .is_some_and(|r| r.opened_offline)
+        })
+    }
+
+    /// `true` se há alterações feitas offline esperando para subir.
+    #[must_use]
+    pub fn has_pending_changes(&self) -> bool {
+        self.session.lock().is_ok_and(|g| {
+            g.as_ref()
+                .and_then(|s| s.remote.as_ref())
+                .is_some_and(|r| r.engine.has_pending_changes())
+        })
+    }
+
+    /// Consulta barata: o servidor mudou (ou há algo pendente)? Falha se estiver sem conexão.
+    pub fn remote_needs_sync(&self) -> Result<bool, BkpError> {
+        self.with_session(|s| {
+            let remote = s.remote.as_ref().ok_or_else(|| BkpError::InvalidInput {
+                msg: "o cofre não está em um servidor".to_owned(),
+            })?;
+            Ok(remote.engine.needs_sync()?)
+        })
+    }
+
+    /// Sincroniza com o servidor: mescla o que mudou lá e, se `dirty` (ou houver pendências offline),
+    /// grava de volta com `If-Match`. Sem conexão devolve `Offline` e guarda as alterações no cache.
+    pub fn sync_remote(&self, dirty: bool) -> Result<SyncReportDto, BkpError> {
+        self.with_session_mut(|s| {
+            let creds = s.credentials();
+            let VaultSession { vault, remote, .. } = s;
+            let remote = remote.as_mut().ok_or_else(|| BkpError::InvalidInput {
+                msg: "o cofre não está em um servidor".to_owned(),
+            })?;
+            let report = remote.engine.sync(vault, &creds, dirty)?;
+            remote.opened_offline = false;
+            Ok(SyncReportDto::from(report))
+        })
     }
 
     /// Serializa e criptografa o cofre atual para gravação via Storage Access Framework.
@@ -414,6 +529,21 @@ impl VaultHandle {
         let mut guard = self.session.lock().map_err(|_| BkpError::Locked)?;
         let session = guard.as_mut().ok_or(BkpError::Locked)?;
         f(session)
+    }
+}
+
+/// Confere URL e credenciais de um servidor WebDAV: o arquivo `.kdbx` precisa existir.
+#[uniffi::export]
+pub fn test_webdav_connection(
+    profile: WebDavProfileDto,
+    backend_password: String,
+) -> Result<(), BkpError> {
+    let dav = webdav_from(&profile, backend_password)?;
+    match dav.revision()? {
+        Some(_) => Ok(()),
+        None => Err(BkpError::NotFound {
+            msg: "o servidor respondeu, mas o arquivo não existe nesse caminho".to_owned(),
+        }),
     }
 }
 

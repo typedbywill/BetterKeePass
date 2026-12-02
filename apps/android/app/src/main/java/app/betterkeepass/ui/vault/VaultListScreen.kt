@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -81,6 +82,7 @@ fun VaultListScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val faviconsEnabled by viewModel.faviconsEnabled.collectAsStateWithLifecycle()
+    val isOffline by viewModel.isOffline.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val inFolder = uiState.path.isNotEmpty()
 
@@ -119,6 +121,9 @@ fun VaultListScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = viewModel::syncNow) {
+                        Icon(Icons.Outlined.Sync, contentDescription = stringResource(R.string.vault_sync))
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.vault_settings))
                     }
@@ -142,6 +147,14 @@ fun VaultListScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
+            if (isOffline) {
+                Text(
+                    stringResource(R.string.vault_offline_banner),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BkpTheme.colors.warning,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
             SearchBar(
                 query = uiState.query,
                 onQueryChange = viewModel::onQueryChange,

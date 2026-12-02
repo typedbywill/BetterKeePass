@@ -119,4 +119,22 @@
     <string name="settings_clipboard_timeout">Clear clipboard</string>
     <string name="settings_clipboard_after">After %1$d seconds</string>
     <string name="unlock_title">Unlock vault</string>
+    <string name="unlock_server">Server (WebDAV / Nextcloud)</string>
+    <string name="unlock_error_network">Server unavailable. Check your connection.</string>
+    <string name="unlock_error_server_auth">Server username or password rejected.</string>
+    <string name="server_title">Servers</string>
+    <string name="server_new">New server</string>
+    <string name="server_none">No servers yet.</string>
+    <string name="server_name">Name</string>
+    <string name="server_url">.kdbx file URL</string>
+    <string name="server_user">Username</string>
+    <string name="server_password">Server password</string>
+    <string name="server_password_hint">On Nextcloud, use an app password (Security).</string>
+    <string name="server_insecure">Allow http:// (password is sent unencrypted)</string>
+    <string name="server_test">Test connection</string>
+    <string name="server_test_ok">Connection ok: file found</string>
+    <string name="server_save">Save</string>
+    <string name="server_delete">Remove server</string>
+    <string name="vault_sync">Sync</string>
+    <string name="vault_offline_banner">Offline: changes are saved locally and sent when you are back online.</string>
 </resources>

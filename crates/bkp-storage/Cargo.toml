@@ -10,6 +10,8 @@ description = "Backends de armazenamento (arquivo local/Syncthing) e motor de si
 default = ["webdav"]
 # Backend WebDAV/Nextcloud (HTTP via attohttpc + rustls; ureq não aceita PROPFIND/MOVE).
 webdav = ["dep:attohttpc", "dep:base64"]
+# Servidor WebDAV em memória para testes (usado pelos testes deste e de outros crates).
+testing = ["webdav"]
 
 [dependencies]
 base64 = { workspace = true, optional = true }
@@ -24,6 +26,11 @@ thiserror.workspace = true
 [lints]
 workspace = true
 
+[[test]]
+name = "webdav"
+required-features = ["webdav", "testing"]
+
 [dev-dependencies]
+bkp-storage = { path = ".", features = ["testing"] }
 uuid.workspace = true
 base64.workspace = true

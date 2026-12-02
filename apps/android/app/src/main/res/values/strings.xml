@@ -119,4 +119,22 @@
     <string name="settings_clipboard_timeout">Limpar área de transferência</string>
     <string name="settings_clipboard_after">Após %1$d segundos</string>
     <string name="unlock_title">Desbloquear cofre</string>
+    <string name="unlock_server">Servidor (WebDAV / Nextcloud)</string>
+    <string name="unlock_error_network">Servidor indisponível. Verifique a conexão.</string>
+    <string name="unlock_error_server_auth">Usuário ou senha do servidor recusados.</string>
+    <string name="server_title">Servidores</string>
+    <string name="server_new">Novo servidor</string>
+    <string name="server_none">Nenhum servidor cadastrado ainda.</string>
+    <string name="server_name">Nome</string>
+    <string name="server_url">URL do arquivo .kdbx</string>
+    <string name="server_user">Usuário</string>
+    <string name="server_password">Senha do servidor</string>
+    <string name="server_password_hint">No Nextcloud, use uma senha de aplicativo (Segurança).</string>
+    <string name="server_insecure">Permitir http:// (a senha trafega sem criptografia)</string>
+    <string name="server_test">Testar conexão</string>
+    <string name="server_test_ok">Conexão ok: arquivo encontrado</string>
+    <string name="server_save">Salvar</string>
+    <string name="server_delete">Remover servidor</string>
+    <string name="vault_sync">Sincronizar</string>
+    <string name="vault_offline_banner">Sem conexão: alterações guardadas e enviadas quando voltar.</string>
 </resources>

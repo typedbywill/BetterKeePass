@@ -2,9 +2,11 @@ use std::path::Path;
 
 use bkp_ffi::{
     BkpError, CustomFieldInputDto, EntryPatchDto, NewEntryDto, PasskeyAlgorithmDto,
-    PasskeyCreateRequestDto, PasswordOptionsDto, VaultHandle, generate_passphrase,
-    generate_password,
+    PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle, WebDavProfileDto,
+    generate_passphrase, generate_password, test_webdav_connection,
 };
+use bkp_storage::testing::{MockWebDav, PASS, USER};
+use std::sync::atomic::Ordering;
 
 #[test]
 fn open_fixture_and_inspect_entries() {
@@ -206,4 +208,80 @@ fn merge_from_bytes_propagates_edits_and_deletions() {
         phone.merge_from_bytes(other.save().unwrap(), Some("pw".to_owned()), None),
         Err(BkpError::WrongKey)
     ));
+}
+
+fn webdav_profile(server: &MockWebDav, name: &str) -> WebDavProfileDto {
+    WebDavProfileDto {
+        id: "perfil-android".to_owned(),
+        url: server.url(name),
+        username: USER.to_owned(),
+        allow_insecure_http: false,
+    }
+}
+
+/// Fluxo do Android com servidor: abrir, editar, sincronizar, cair a rede e voltar.
+#[test]
+fn webdav_open_sync_offline_and_resume() {
+    let new_entry = |title: &str| NewEntryDto {
+        group_path: None,
+        title: title.to_owned(),
+        username: None,
+        password: None,
+        url: None,
+        notes: None,
+        tags: vec![],
+        custom_fields: vec![],
+    };
+    let server = MockWebDav::start();
+    let seed = VaultHandle::create(Some("Nuvem".to_owned()), Some("pw".to_owned()), None).unwrap();
+    seed.add_entry(new_entry("Base")).unwrap();
+    server.put_direct("c.kdbx", seed.save().unwrap());
+    let cache = std::env::temp_dir().join(format!("bkp-ffi-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache);
+    let cache = cache.to_string_lossy().into_owned();
+    let profile = webdav_profile(&server, "c.kdbx");
+
+    // Credenciais do servidor erradas / certas.
+    assert!(matches!(
+        test_webdav_connection(profile.clone(), "errada".to_owned()),
+        Err(BkpError::AuthFailed)
+    ));
+    test_webdav_connection(profile.clone(), PASS.to_owned()).unwrap();
+    assert!(matches!(
+        test_webdav_connection(webdav_profile(&server, "nao-existe.kdbx"), PASS.to_owned()),
+        Err(BkpError::NotFound { .. })
+    ));
+
+    // Abre online, edita e sobe.
+    let h = VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap();
+    assert!(h.is_remote() && !h.opened_offline());
+    h.add_entry(new_entry("Criada no celular")).unwrap();
+    assert_eq!(h.sync_remote(true).unwrap().status, SyncStatusDto::Pushed);
+    assert!(!h.remote_needs_sync().unwrap());
+
+    // Rede cai: edita e sincroniza => Offline com pendência.
+    server.down.store(true, Ordering::SeqCst);
+    h.add_entry(new_entry("Criada offline")).unwrap();
+    assert_eq!(h.sync_remote(true).unwrap().status, SyncStatusDto::Offline);
+    assert!(h.has_pending_changes());
+    assert!(matches!(h.remote_needs_sync(), Err(BkpError::Network { .. })));
+    h.lock();
+
+    // Reabre sem rede: usa a cópia local, com a edição offline.
+    let h2 = VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap();
+    assert!(h2.opened_offline() && h2.has_pending_changes());
+
+    // Rede volta: sincroniza e a edição offline chega ao servidor.
+    server.down.store(false, Ordering::SeqCst);
+    assert!(h2.remote_needs_sync().unwrap());
+    assert_eq!(h2.sync_remote(false).unwrap().status, SyncStatusDto::Pushed);
+    assert!(!h2.has_pending_changes());
+    let remote = VaultHandle::open(server.get_direct("c.kdbx").unwrap(), Some("pw".to_owned()), None).unwrap();
+    let titles: Vec<_> = remote.search(String::new()).unwrap().into_iter().map(|e| e.title).collect();
+    assert!(titles.contains(&"Criada offline".to_owned()), "{titles:?}");
+
+    // Vault local (não remoto) rejeita operações de servidor.
+    let local = VaultHandle::create(None, Some("pw".to_owned()), None).unwrap();
+    assert!(!local.is_remote());
+    assert!(matches!(local.sync_remote(true), Err(BkpError::InvalidInput { .. })));
 }
