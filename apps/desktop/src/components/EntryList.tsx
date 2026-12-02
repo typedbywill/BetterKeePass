@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDownAZ,
@@ -71,6 +71,12 @@ const EntryRow = memo(function EntryRow({
   const setDeleteConfirmId = useUiStore((s) => s.setDeleteConfirmId);
   const pushToast = useUiStore((s) => s.pushToast);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const rowRef = useRef<HTMLLIElement | null>(null);
+
+  // Mantém o item selecionado (via teclado, paleta etc.) sempre visível na lista.
+  useEffect(() => {
+    if (selected) rowRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
 
   async function handleQuickCopy(uuid: string, field: 'password' | 'username' | 'totp') {
     await api.copySecret(uuid, field);
@@ -111,7 +117,10 @@ const EntryRow = memo(function EntryRow({
     : entry.username || entry.url || entry.groupPath || '—';
 
   return (
-    <li className="group relative shrink-0 [content-visibility:auto] [contain-intrinsic-size:auto_50px]">
+    <li
+      ref={rowRef}
+      className="group relative shrink-0 scroll-my-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_50px]"
+    >
       <div
         draggable
         onContextMenu={(e) => {

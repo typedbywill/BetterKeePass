@@ -66,6 +66,8 @@
     <string name="settings_title">Settings</string>
     <string name="settings_biometric">Biometric unlock</string>
     <string name="settings_biometric_desc">Stores encrypted password with an Android Keystore key</string>
+    <string name="settings_favicons">Fetch site icons</string>
+    <string name="settings_favicons_desc">Downloads each entry\'s site favicon. Each site you load learns that you have an account there.</string>
     <string name="settings_autofill">Enable Autofill</string>
     <string name="settings_autofill_active">Autofill service is active</string>
     <string name="settings_autofill_inactive">Tap to set BetterKeePass as autofill provider</string>

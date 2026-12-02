@@ -5,7 +5,7 @@ export interface HotkeyHandlers {
   hasOpenModal: boolean;
   onOpenPalette: () => void;
   onFocusSearch: () => void;
-  onMoveSelection: (delta: -1 | 1) => void;
+  onMoveSelection: (delta: number | 'first' | 'last') => void;
   onFocusDetail: () => void;
   onCopyPassword: () => void;
   onCopyUsername: () => void;
@@ -113,6 +113,18 @@ export function useHotkeys(handlers: HotkeyHandlers): void {
       } else if (event.key === 'ArrowUp' || key === 'k') {
         event.preventDefault();
         handlers.onMoveSelection(-1);
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        handlers.onMoveSelection('first');
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        handlers.onMoveSelection('last');
+      } else if (event.key === 'PageDown') {
+        event.preventDefault();
+        handlers.onMoveSelection(10);
+      } else if (event.key === 'PageUp') {
+        event.preventDefault();
+        handlers.onMoveSelection(-10);
       } else if (event.key === 'Enter') {
         handlers.onFocusDetail();
       } else if (key === 'e' || event.key === 'F2') {

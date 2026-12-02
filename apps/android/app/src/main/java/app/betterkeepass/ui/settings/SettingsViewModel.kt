@@ -50,6 +50,9 @@ class SettingsViewModel @Inject constructor(
     val appearance: StateFlow<Appearance> = settings.appearance
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Appearance())
 
+    val fetchFavicons: StateFlow<Boolean> = settings.fetchFavicons
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { settings.setThemeMode(mode) }
     }
@@ -60,6 +63,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { settings.setDynamicColor(enabled) }
+    }
+
+    fun setFetchFavicons(enabled: Boolean) {
+        viewModelScope.launch { settings.setFetchFavicons(enabled) }
     }
 
     fun setLockTimeout(minutes: Int) {

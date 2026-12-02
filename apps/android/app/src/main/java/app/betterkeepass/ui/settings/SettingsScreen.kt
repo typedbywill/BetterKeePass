@@ -42,7 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -61,6 +63,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val appearance by viewModel.appearance.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val fetchFavicons by viewModel.fetchFavicons.collectAsStateWithLifecycle()
     val autofillManager = remember { context.getSystemService(AutofillManager::class.java) }
     val isAutofillActive = autofillManager?.hasEnabledAutofillServices() == true
 
@@ -138,6 +141,18 @@ fun SettingsScreen(
                                 },
                             )
                         }
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.settings_favicons)) },
+                            supportingContent = { Text(stringResource(R.string.settings_favicons_desc)) },
+                            trailingContent = {
+                                Switch(checked = fetchFavicons, onCheckedChange = null)
+                            },
+                            modifier = Modifier.toggleable(
+                                value = fetchFavicons,
+                                role = Role.Switch,
+                                onValueChange = viewModel::setFetchFavicons,
+                            ),
+                        )
                         SliderSetting(
                             title = stringResource(R.string.settings_lock_timeout),
                             summary = if (uiState.lockTimeoutMinutes == 0) {

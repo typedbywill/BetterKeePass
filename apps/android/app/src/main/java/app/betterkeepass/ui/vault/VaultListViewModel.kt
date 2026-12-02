@@ -2,13 +2,16 @@ package app.betterkeepass.ui.vault
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.betterkeepass.data.SettingsDataStore
 import app.betterkeepass.data.VaultRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.bkp_ffi.EntrySummaryDto
@@ -35,10 +38,14 @@ data class VaultListUiState(
 @HiltViewModel
 class VaultListViewModel @Inject constructor(
     private val repository: VaultRepository,
+    settings: SettingsDataStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(VaultListUiState())
     val uiState: StateFlow<VaultListUiState> = _uiState.asStateFlow()
+
+    val faviconsEnabled: StateFlow<Boolean> = settings.fetchFavicons
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private var loadJob: Job? = null
 

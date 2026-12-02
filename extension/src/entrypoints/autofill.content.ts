@@ -3,8 +3,19 @@ import type { ClientRequest, HostResponse, LoginCandidate } from '../lib/protoco
 
 const BRIDGE_CHANNEL = 'betterkeepass-webauthn-bridge';
 
-async function sendToBackground(bkpRequest: ClientRequest): Promise<HostResponse> {
-  return chrome.runtime.sendMessage({ bkpRequest });
+// Firefox: `chrome.*` usa callbacks e não retorna Promise.
+function sendToBackground(bkpRequest: ClientRequest): Promise<HostResponse> {
+  return new Promise((resolve) => {
+    const fail = (message: string): HostResponse => ({ type: 'Error', code: 'AppOffline', message });
+    try {
+      chrome.runtime.sendMessage({ bkpRequest }, (response?: HostResponse) => {
+        const err = chrome.runtime.lastError;
+        resolve(err ? fail(err.message ?? 'Falha') : (response ?? fail('Sem resposta')));
+      });
+    } catch (e) {
+      resolve(fail(e instanceof Error ? e.message : 'Erro desconhecido'));
+    }
+  });
 }
 
 function attachLoginBadge(passwordInput: HTMLInputElement) {

@@ -46,6 +46,7 @@ class SettingsDataStore @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_PRESET = stringPreferencesKey("theme_preset")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val FETCH_FAVICONS = booleanPreferencesKey("fetch_favicons")
     }
 
     val recentVaults: Flow<List<RecentVault>> = context.dataStore.data.map { prefs ->
@@ -62,6 +63,11 @@ class SettingsDataStore @Inject constructor(
 
     val biometricEnabledUris: Flow<Set<String>> = context.dataStore.data.map { prefs ->
         parseBiometricMap(prefs[Keys.BIOMETRIC_SECRETS]).keys
+    }
+
+    /** Opt-in: off by default, because each fetch reveals the entry's site to that site. */
+    val fetchFavicons: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[Keys.FETCH_FAVICONS] ?: false
     }
 
     val appearance: Flow<Appearance> = context.dataStore.data.map { prefs ->
@@ -86,6 +92,10 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setFetchFavicons(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FETCH_FAVICONS] = enabled }
     }
 
     suspend fun addRecentVault(uri: String, displayName: String) {

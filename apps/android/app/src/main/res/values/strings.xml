@@ -66,6 +66,8 @@
     <string name="settings_title">Configurações</string>
     <string name="settings_biometric">Desbloqueio biométrico</string>
     <string name="settings_biometric_desc">Armazena a senha cifrada com chave do Android Keystore</string>
+    <string name="settings_favicons">Buscar ícones dos sites</string>
+    <string name="settings_favicons_desc">Baixa o favicon do site de cada entrada. Cada site acessado fica sabendo que você tem uma conta nele.</string>
     <string name="settings_autofill">Ativar Preenchimento Automático</string>
     <string name="settings_autofill_active">Serviço de preenchimento ativo</string>
     <string name="settings_autofill_inactive">Toque para definir o BetterKeePass como provedor</string>

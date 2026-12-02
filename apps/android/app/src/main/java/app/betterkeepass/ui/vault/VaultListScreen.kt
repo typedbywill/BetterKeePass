@@ -80,6 +80,7 @@ fun VaultListScreen(
     viewModel: VaultListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val faviconsEnabled by viewModel.faviconsEnabled.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val inFolder = uiState.path.isNotEmpty()
 
@@ -207,6 +208,7 @@ fun VaultListScreen(
                                 EntryRow(
                                     entry = entry,
                                     showFolder = uiState.isSearching,
+                                    faviconsEnabled = faviconsEnabled,
                                     onClick = { onEntryClick(entry.uuid) },
                                 )
                             }
@@ -306,7 +308,12 @@ private fun FolderTile(folder: GroupNodeDto, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EntryRow(entry: EntrySummaryDto, showFolder: Boolean, onClick: () -> Unit) {
+private fun EntryRow(
+    entry: EntrySummaryDto,
+    showFolder: Boolean,
+    faviconsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = BkpTheme.colors
     val subtitle = listOfNotNull(
         entry.groupPath.takeIf { showFolder && it.isNotEmpty() },
@@ -322,7 +329,13 @@ private fun EntryRow(entry: EntrySummaryDto, showFolder: Boolean, onClick: () ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Avatar(entry.title, iconId = entry.iconId?.toInt(), size = 44.dp)
+        Avatar(
+            entry.title,
+            iconId = entry.iconId?.toInt(),
+            url = entry.url,
+            faviconsEnabled = faviconsEnabled,
+            size = 44.dp,
+        )
         Column(Modifier.weight(1f)) {
             Text(
                 entry.title,

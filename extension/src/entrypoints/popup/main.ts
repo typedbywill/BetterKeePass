@@ -5,8 +5,32 @@ const originLabel = document.getElementById('origin-label');
 const candidatesList = document.getElementById('candidates');
 const refreshBtn = document.getElementById('refresh-btn');
 
-async function requestBg(bkpRequest: ClientRequest): Promise<HostResponse> {
-  return chrome.runtime.sendMessage({ bkpRequest });
+// No Firefox, `chrome.*` usa callbacks (não retorna Promise); por isso o wrapper explícito.
+function requestBg(bkpRequest: ClientRequest): Promise<HostResponse> {
+  const offline = (message: string): HostResponse => ({
+    type: 'Error',
+    code: 'AppOffline',
+    message,
+  });
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage({ bkpRequest }, (response?: HostResponse) => {
+        const err = chrome.runtime.lastError;
+        if (err) resolve(offline(err.message ?? 'Falha ao contatar a extensão'));
+        else resolve(response ?? offline('Sem resposta'));
+      });
+    } catch (e) {
+      resolve(offline(e instanceof Error ? e.message : 'Erro desconhecido'));
+    }
+  });
+}
+
+function activeTabUrl(): Promise<string> {
+  return new Promise((resolve) => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      resolve(tabs?.[0]?.url ?? '');
+    });
+  });
 }
 
 async function refresh() {
@@ -17,11 +41,18 @@ async function refresh() {
     statusBadge.dataset.state = ping.vault_unlocked ? 'ok' : 'warn';
   } else {
     statusBadge.textContent = 'Offline';
+    statusBadge.title = ping.type === 'Error' ? ping.message : '';
     statusBadge.dataset.state = 'err';
   }
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const origin = tab?.url ? new URL(tab.url).origin : '';
+  const tabUrl = await activeTabUrl();
+  let origin = '';
+  try {
+    origin = tabUrl ? new URL(tabUrl).origin : '';
+  } catch {
+    origin = '';
+  }
+  if (origin === 'null') origin = '';
   originLabel.textContent = origin || 'Sem página ativa';
   candidatesList.replaceChildren();
 
@@ -37,7 +68,10 @@ async function refresh() {
 }
 
 refreshBtn?.addEventListener('click', () => {
-  void refresh();
+  void refresh().catch(console.error);
 });
 
-void refresh();
+void refresh().catch((e: unknown) => {
+  if (statusBadge) statusBadge.textContent = 'Erro';
+  console.error(e);
+});

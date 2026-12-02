@@ -54,6 +54,7 @@ fun EntryDetailScreen(
     FlagSecureEffect()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val faviconsEnabled by viewModel.faviconsEnabled.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.isDeleted) {
         if (uiState.isDeleted) onBack()
@@ -95,7 +96,13 @@ fun EntryDetailScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Avatar(details.summary.title, iconId = details.summary.iconId?.toInt(), size = 72.dp)
+                Avatar(
+                    details.summary.title,
+                    iconId = details.summary.iconId?.toInt(),
+                    url = details.summary.url,
+                    faviconsEnabled = faviconsEnabled,
+                    size = 72.dp,
+                )
                 Text(
                     details.summary.title,
                     style = MaterialTheme.typography.headlineSmall,

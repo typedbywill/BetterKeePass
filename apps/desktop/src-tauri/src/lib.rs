@@ -27,6 +27,8 @@ use tauri::{Emitter, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod ipc;
+
 const MAX_FAVICON_BYTES: u64 = 262_144;
 /// Tempo até tentar de novo um domínio sem favicon.
 const FAVICON_MISS_TTL: Duration = Duration::from_secs(60 * 60 * 24);
@@ -1303,6 +1305,7 @@ pub fn run() {
 
     let watcher_session = Arc::clone(&session);
     let watcher_config = Arc::clone(&config);
+    let ipc_session = Arc::clone(&session);
 
     let state = AppState {
         session,
@@ -1315,6 +1318,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
         .setup(move |app| {
+            ipc::spawn(ipc_session);
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 loop {

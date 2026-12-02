@@ -224,14 +224,23 @@ export function App() {
   }, [entriesQuery.data, groupFilter, sortBy]);
 
   const moveSelection = useCallback(
-    (delta: -1 | 1) => {
+    (delta: number | 'first' | 'last') => {
       if (visibleEntries.length === 0) return;
-      const idx = visibleEntries.findIndex((e) => e.uuid === selectedEntryId);
-      if (idx < 0) {
-        setSelectedEntryId(delta > 0 ? visibleEntries[0].uuid : visibleEntries[visibleEntries.length - 1].uuid);
+      const last = visibleEntries.length - 1;
+      if (delta === 'first') {
+        setSelectedEntryId(visibleEntries[0].uuid);
         return;
       }
-      const next = Math.max(0, Math.min(visibleEntries.length - 1, idx + delta));
+      if (delta === 'last') {
+        setSelectedEntryId(visibleEntries[last].uuid);
+        return;
+      }
+      const idx = visibleEntries.findIndex((e) => e.uuid === selectedEntryId);
+      if (idx < 0) {
+        setSelectedEntryId(delta > 0 ? visibleEntries[0].uuid : visibleEntries[last].uuid);
+        return;
+      }
+      const next = Math.max(0, Math.min(last, idx + delta));
       setSelectedEntryId(visibleEntries[next].uuid);
     },
     [visibleEntries, selectedEntryId, setSelectedEntryId],
@@ -377,7 +386,7 @@ export function App() {
         {activeView === 'settings' && <SettingsView t={t} />}
       </div>
 
-      <CommandPalette t={t} entries={allEntriesQuery.data ?? []} />
+      <CommandPalette t={t} entries={allEntriesQuery.data ?? []} tree={treeQuery.data} />
       <ShortcutsDialog t={t} />
       <PinSetupDialog t={t} isOpen={pinSetupOpen} onOpenChange={setPinSetupOpen} />
       <AlertDialog

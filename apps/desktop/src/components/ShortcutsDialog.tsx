@@ -12,6 +12,8 @@ export function ShortcutsDialog({ t }: { t: Translations }) {
         { keys: ['Ctrl+K'], label: t.shortcutPalette },
         { keys: ['/'], label: t.shortcutSearch },
         { keys: ['↑ / ↓', 'j / k'], label: t.shortcutMove },
+        { keys: ['Home', 'End'], label: t.shortcutJump },
+        { keys: ['PgUp', 'PgDn'], label: t.shortcutPage },
         { keys: ['Enter'], label: t.shortcutOpenDetail },
         { keys: ['Ctrl+\\'], label: t.shortcutToggleSidebar },
       ],
