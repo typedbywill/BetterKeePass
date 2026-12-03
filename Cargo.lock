@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "bkp-core",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "csv",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-ffi"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bkp-core",
  "bkp-passkey",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-passkey"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bkp-core",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-platform"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "arboard",
  "bkp-core",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "bkp-passkey",
@@ -451,7 +451,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-proxy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bkp-protocol",
  "serde_json",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "bkp-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "attohttpc",
  "base64 0.22.1",

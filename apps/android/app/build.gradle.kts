@@ -18,8 +18,8 @@ android {
         minSdk = 28
         targetSdk = 35
         // Sobrescritos pelo workflow de release: -PversionName=1.2.3 -PversionCode=10203
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 100
-        versionName = (project.findProperty("versionName") as String?) ?: "0.1.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 101
+        versionName = (project.findProperty("versionName") as String?) ?: "0.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
