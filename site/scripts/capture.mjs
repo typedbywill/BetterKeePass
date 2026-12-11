@@ -104,7 +104,9 @@ try {
         await health.locator('li').first().waitFor();
         await page.waitForTimeout(500);
         const box = await health.boundingBox();
-        clip = { x: box.x, y: box.y, width: box.width, height: Math.min(640, box.height) };
+        const first = await health.locator('li').first().boundingBox();
+        const last = await health.locator('li').last().boundingBox();
+        clip = { x: first.x - 32, y: box.y, width: first.width + 64, height: last.y + last.height + 32 - box.y };
       }
       if (external.length) throw new Error(`External requests attempted: ${external.join(', ')}`);
       await page.mouse.move(0, 0);

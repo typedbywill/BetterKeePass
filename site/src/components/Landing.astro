@@ -1,5 +1,5 @@
 ---
-import { format, getCopy, type Locale } from '../i18n';
+import type { Locale } from '../i18n';
 import { loadRelease } from '../lib/release';
 import Hero from './Hero.astro';
 import FileSection from './FileSection.astro';
@@ -7,10 +7,13 @@ import SyncSection from './SyncSection.astro';
 import DailySection from './DailySection.astro';
 import AndroidSection from './AndroidSection.astro';
 import Footer from './Footer.astro';
+import CompareSection from './CompareSection.astro';
+import SecuritySection from './SecuritySection.astro';
+import DownloadSection from './DownloadSection.astro';
+import TerminalSection from './TerminalSection.astro';
+import FaqSection from './FaqSection.astro';
 const { locale } = Astro.props as { locale: Locale };
-const copy = getCopy(locale);
 const release = await loadRelease();
-const sections = ['compare', 'security', 'download', 'terminal', 'faq'] as const;
 ---
-<div class="landing"><Hero locale={locale} release={release} /><FileSection locale={locale} /><SyncSection locale={locale} /><DailySection locale={locale} /><AndroidSection locale={locale} />{sections.map(id => <section id={id}><h2>{id === 'download' ? format(copy.download.title, { version: release.version }) : copy[id].title}</h2></section>)}<Footer locale={locale} /></div>
-<style>.landing { display: grid; gap: 64px; } section { scroll-margin-top: 80px; } h2 { margin: 0; } @media (min-width: 1024px) { .landing { gap: 112px; } }</style>
+<div class="landing"><Hero locale={locale} release={release} /><FileSection locale={locale} /><SyncSection locale={locale} /><DailySection locale={locale} /><AndroidSection locale={locale} /><CompareSection locale={locale} /><SecuritySection locale={locale} /><DownloadSection locale={locale} release={release} /><TerminalSection locale={locale} /><FaqSection locale={locale} /><Footer locale={locale} /></div>
+<style>.landing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 64px; } section { scroll-margin-top: 80px; } h2 { margin: 0; } @media (min-width: 1024px) { .landing { gap: 112px; } }</style>

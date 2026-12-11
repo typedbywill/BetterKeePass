@@ -1,0 +1,33 @@
+---
+import { format, getCopy, type Locale } from '../i18n';
+import type { Downloads, Release } from '../lib/release';
+const { locale, release } = Astro.props as { locale: Locale; release: Release };
+const copy = getCopy(locale).download;
+const groups: (keyof Downloads)[] = ['linux', 'windows', 'macos', 'android', 'extension', 'cli'];
+const number = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+---
+<section id="download">
+  <h2>{format(copy.title, { version: release.version })}</h2><p>{copy.lead}</p>
+  <table role="table">
+    <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{copy.system}</th><th scope="col" role="columnheader">{copy.files}</th><th scope="col" role="columnheader">{copy.notes}</th></tr></thead>
+    <tbody role="rowgroup">{groups.filter(group => release.downloads[group].length).map(group => <tr role="row" data-os={group}>
+      <th scope="row" role="rowheader">{copy[group].name}<span class="detected" hidden> {copy.detected}</span></th>
+      <td role="cell" data-label={copy.files}><div class="files">{release.downloads[group].map(file => <a href={file.url} aria-label={`${copy[group].name}: ${file.label} (${number.format(file.size / 1000000)} MB)`}>{file.label} ({number.format(file.size / 1000000)} MB)</a>)}</div></td>
+      <td role="cell" data-label={copy.notes}>{copy[group].note}</td>
+    </tr>)}</tbody>
+  </table>
+  <p class="links">{release.checksumsUrl && <a href={release.checksumsUrl}>{copy.checksums}</a>}<a href={release.url}>{copy.all}</a></p>
+</section>
+<script>
+  import { detectOS } from '../lib/os';
+  const os = detectOS();
+  if (os) {
+    const row = document.querySelector<HTMLTableRowElement>(`#download [data-os="${os}"]`);
+    row?.classList.add('is-detected');
+    row?.querySelector('.detected')?.removeAttribute('hidden');
+  }
+</script>
+<style>
+h2 { margin: 0 0 24px; } p { margin: 0 0 24px; } table { width: 100%; border-collapse: collapse; text-align: left; } th, td { padding: 16px; border-bottom: 1px solid var(--border); vertical-align: top; } th { font-weight: 600; } .files { display: grid; gap: 8px; } .files a { font-family: "Geist Mono Variable", monospace; font-size: 15px; white-space: nowrap; justify-self: start; } .detected { display: block; font-size: 15px; color: var(--fg-muted); } .detected[hidden] { display: none; } .is-detected { background: var(--accent-subtle); } .links { display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 24px 0 0; }
+@media (max-width: 767px) { table, tbody, tr, th, td { display: block; } thead { display: none; } tr { border-bottom: 1px solid var(--border); padding: 16px; } th, td { padding: 0; border: 0; } td { margin-top: 12px; } td::before { content: attr(data-label); display: block; font-weight: 600; } }
+</style>

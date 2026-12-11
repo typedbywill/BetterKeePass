@@ -26,7 +26,7 @@ const other = locale === 'en' ? 'pt-br' : 'en';
   <body>
     <a class="skip" href="#main">{copy.a11y.skip}</a>
     <header class="mobile-bar">
-      <a class="brand" href={localePath(locale)}>{copy.nav.root}</a>
+      <a class="brand" href={localePath(locale)}><img src={`${import.meta.env.BASE_URL}brand-icon.svg`} alt="" width="24" height="24" />{copy.nav.root}</a>
       <a class="button button--primary" href={sectionPath(locale, 'download')}>{copy.nav.download}</a>
       <details class="mobile-menu">
         <summary>{copy.a11y.menu}</summary>
@@ -40,7 +40,7 @@ const other = locale === 'en' ? 'pt-br' : 'en';
     <div class="shell">
       <aside class="sidebar">
         <nav aria-label={copy.a11y.nav}>
-          <a class="tree-root" href={localePath(locale)}>{copy.nav.root}</a>
+          <a class="tree-root" href={localePath(locale)}><img src={`${import.meta.env.BASE_URL}brand-icon.svg`} alt="" width="24" height="24" />{copy.nav.root}</a>
           <div class="tree">
             {sections.map(id => <a class:list={{ download: id === 'download' }} href={sectionPath(locale, id)} data-section={id}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h7l2 2h9v10H3z" /></svg>{copy.nav[id]}</a>)}
           </div>
@@ -52,14 +52,17 @@ const other = locale === 'en' ? 'pt-br' : 'en';
     </div>
     <script>
       const links = document.querySelectorAll<HTMLAnchorElement>('[data-section]');
+      const visible = new Set<Element>();
+      const hero = document.querySelector('.hero');
       const observer = new IntersectionObserver(entries => {
-        for (const entry of entries) if (entry.isIntersecting) {
-          links.forEach(link => {
-            if (link.dataset.section === entry.target.id) link.setAttribute('aria-current', 'location');
-            else link.removeAttribute('aria-current');
-          });
-        }
+        entries.forEach(entry => entry.isIntersecting ? visible.add(entry.target) : visible.delete(entry.target));
+        const current = hero && visible.has(hero) ? undefined : Array.from(visible).find(element => element.id)?.id;
+        links.forEach(link => {
+          if (link.dataset.section === current) link.setAttribute('aria-current', 'location');
+          else link.removeAttribute('aria-current');
+        });
       }, { rootMargin: '-20% 0px -65% 0px' });
+      if (hero) observer.observe(hero);
       document.querySelectorAll('section[id]').forEach(section => observer.observe(section));
       document.querySelectorAll<HTMLAnchorElement>('.mobile-menu nav a').forEach(link => link.addEventListener('click', () => {
         document.querySelector<HTMLDetailsElement>('.mobile-menu')?.removeAttribute('open');
@@ -71,7 +74,7 @@ const other = locale === 'en' ? 'pt-br' : 'en';
   .skip { position: fixed; z-index: 10; top: 8px; left: 8px; padding: 8px; background: var(--surface); transform: translateY(-200%); }
   .skip:focus { transform: translateY(0); }
   .mobile-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); font-size: 15px; }
-  .brand { font-weight: 600; text-decoration: none; margin-right: auto; }
+  .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; text-decoration: none; margin-right: auto; }
   summary { cursor: pointer; }
   .mobile-menu nav { position: absolute; right: 0; top: 100%; display: grid; min-width: 220px; max-height: calc(100vh - 64px); overflow: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); }
   .mobile-menu nav a, .tree a, .side-link { display: flex; gap: 8px; padding: 8px 12px; text-decoration: none; }
@@ -83,7 +86,7 @@ const other = locale === 'en' ? 'pt-br' : 'en';
     .mobile-bar { display: none; }
     .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
     .sidebar { display: block; position: sticky; top: 0; height: 100vh; overflow: auto; padding: 40px 16px; border-right: 1px solid var(--border); background: var(--bg-subtle); font-size: 15px; }
-    .tree-root { display: block; padding: 8px 12px; font-weight: 600; text-decoration: none; }
+    .tree-root { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 600; text-decoration: none; }
     .tree { margin: 8px 0 24px 20px; border-left: 1px solid var(--border-strong); }
     .tree svg { width: 20px; flex: none; }
     .tree .download { font-weight: 600; color: var(--accent); }

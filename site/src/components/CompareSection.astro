@@ -1,0 +1,15 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).compare;
+---
+<section id="compare">
+  <h2>{copy.title}</h2><p>{copy.lead}</p>
+  <div class="columns">
+    <div><h3>{copy.switchTitle}</h3><ul>{copy.switchItems.map(item => <li>{item}</li>)}</ul></div>
+    <div><h3>{copy.stayTitle}</h3><ul>{copy.stayItems.map(item => <li>{item}</li>)}</ul></div>
+  </div>
+</section>
+<style>
+h2 { margin: 0 0 24px; } p { margin: 0 0 40px; } .columns { display: grid; gap: 32px; } h3 { margin: 0 0 16px; } ul { margin: 0; padding-left: 24px; } li + li { margin-top: 8px; }
+@media (min-width: 768px) { .columns { grid-template-columns: 1fr 1fr; gap: 0; } .columns > div:first-child { padding-right: 40px; } .columns > div + div { border-left: 1px solid var(--border-strong); padding-left: 40px; } }
+</style>

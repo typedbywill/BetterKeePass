@@ -1,0 +1,33 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).terminal;
+const commands = ['bkp search Vault.kdbx "tag:work"\nbkp sync Vault.kdbx --url https://cloud.example.com/remote.php/dav/files/ana/Vault.kdbx --username ana', 'nix run github:typedbywill/BetterKeePass -- --help'];
+---
+<section id="terminal">
+  <h2>{copy.title}</h2><p>{copy.body}</p>
+  {commands.map((command, i) => <>{i === 1 && <p>{copy.nix}</p>}<div class="command"><pre tabindex="0"><code>{command}</code></pre><button type="button" hidden data-copied={copy.copied}>{copy.copy}</button><span class="status" aria-live="polite"></span></div></>)}
+</section>
+<script>
+  document.querySelectorAll<HTMLButtonElement>('.command button').forEach(button => {
+    if (!navigator.clipboard?.writeText) return;
+    button.hidden = false;
+    let timer: ReturnType<typeof setTimeout>;
+    button.addEventListener('click', async () => {
+      const command = button.parentElement?.querySelector('code')?.textContent;
+      const status = button.parentElement?.querySelector('.status');
+      if (!command || !status) return;
+      try {
+        await navigator.clipboard.writeText(command);
+        const original = button.dataset.original || button.textContent || '';
+        button.dataset.original = original;
+        button.textContent = button.dataset.copied || '';
+        status.textContent = button.textContent;
+        clearTimeout(timer);
+        timer = setTimeout(() => { button.textContent = original; status.textContent = ''; }, 2000);
+      } catch { /* A cópia pode ser negada pelo navegador. */ }
+    });
+  });
+</script>
+<style>
+h2 { margin: 0 0 24px; } p { margin: 0 0 24px; } .command { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 24px; background: var(--bg-muted); } pre { flex: 1 1 320px; min-width: 0; margin: 0; padding: 24px; overflow-x: auto; font-size: 15px; } button { margin: 12px 24px; padding: 8px 16px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; } .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>

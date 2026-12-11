@@ -14,17 +14,10 @@ const file = (group: 'windows' | 'macos' | 'android' | 'linux', label: string) =
   <Shot name="hero" locale={locale} alt={copy.hero.shotAlt} eager />
 </header>
 <script>
+  import { detectOS } from '../lib/os';
   const button = document.querySelector<HTMLAnchorElement>('.hero-button');
   if (button) {
-    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-    const platform = nav.userAgentData?.platform || nav.userAgent;
-    const ua = nav.userAgent;
-    let os: 'windows' | 'macos' | 'android' | 'linux' | undefined;
-    if (/iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && nav.maxTouchPoints > 1)) os = undefined;
-    else if (/Android/i.test(platform + ' ' + ua)) os = 'android';
-    else if (/Windows/i.test(platform)) os = 'windows';
-    else if (/Mac/i.test(platform)) os = 'macos';
-    else if (/Linux/i.test(platform)) os = 'linux';
+    const os = detectOS();
     if (os && button.dataset[os]) {
       button.href = button.dataset[os]!;
       button.textContent = button.dataset.template!.replace('{os}', { windows: 'Windows', macos: 'macOS', android: 'Android', linux: 'Linux' }[os]);
@@ -38,5 +31,5 @@ const file = (group: 'windows' | 'macos' | 'android' | 'linux', label: string) =
 .hero-button { min-width: 190px; }
 .version { color: var(--fg-muted); font-size: 15px; margin: 16px 0 40px; }
 @media (min-width: 1024px) { .hero :global(.screenshot) { width: calc(100% + clamp(40px, 6vw, 112px)); } .hero :global(img) { border-radius: 10px 0 0 10px; border-right: 0; } }
-@media (max-width: 600px) { .hero :global(img) { height: 260px; object-fit: cover; object-position: 65% center; } }
+@media (max-width: 600px) { .hero :global(img) { height: auto; aspect-ratio: 4 / 5; object-fit: cover; object-position: right center; } }
 </style>

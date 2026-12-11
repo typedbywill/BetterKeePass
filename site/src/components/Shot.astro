@@ -3,8 +3,10 @@ import { shot } from '../lib/shots';
 import type { Locale } from '../i18n';
 const { name, locale, alt, eager = false } = Astro.props as { name: string; locale: Locale; alt: string; eager?: boolean };
 const { light, dark } = await shot(name, locale);
+// No celular o hero é recortado (cover), então a imagem é exibida com o dobro da largura.
+const sizes = eager ? '(max-width: 600px) 200vw, (max-width: 1023px) 100vw, 80vw' : '(max-width: 1023px) 100vw, 80vw';
 ---
 <picture class:list={{ screenshot: true, 'screenshot--hero': eager }}>
-  <source media="(prefers-color-scheme: dark)" srcset={dark.srcset} sizes="(max-width: 1023px) 100vw, 80vw" />
-  <img src={light.url} srcset={light.srcset} sizes="(max-width: 1023px) 100vw, 80vw" width={light.src.width} height={light.src.height} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />
+  <source media="(prefers-color-scheme: dark)" srcset={dark.srcset} sizes={sizes} />
+  <img src={light.url} srcset={light.srcset} sizes={sizes} width={light.src.width} height={light.src.height} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />
 </picture>

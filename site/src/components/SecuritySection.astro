@@ -1,0 +1,16 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).security;
+---
+<section id="security">
+  <h2>{copy.title}</h2>
+  <div class="groups">
+    <div><h3>{copy.doesTitle}</h3><ul>{copy.does.map(item => <li>{item}</li>)}</ul></div>
+    <div><h3>{copy.limitsTitle}</h3><ul>{copy.limits.map(item => <li>{item}</li>)}</ul></div>
+  </div>
+  <p class="links"><a href="https://github.com/typedbywill/BetterKeePass/blob/main/docs/threat-model.md">{copy.threat}</a><a href="https://github.com/typedbywill/BetterKeePass/blob/main/SECURITY.md">{copy.report}</a></p>
+</section>
+<style>
+h2 { margin: 0 0 40px; } .groups { display: grid; gap: 40px; } h3 { margin: 0 0 16px; } ul { margin: 0; padding-left: 24px; } li + li { margin-top: 12px; } .links { display: flex; flex-wrap: wrap; gap: 16px 24px; margin: 40px 0 0; }
+@media (min-width: 768px) { .groups { grid-template-columns: 1fr 1fr; } }
+</style>

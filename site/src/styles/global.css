@@ -70,3 +70,6 @@ code, pre { font-family: "Geist Mono Variable", monospace; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 .screenshot { display: block; }
 .screenshot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-strong); border-radius: 10px; }
+
+@media (max-width: 767px) { h2 { font-size: 30px; } h3 { font-size: 22px; } }
+section[id] { scroll-margin-top: 80px; }

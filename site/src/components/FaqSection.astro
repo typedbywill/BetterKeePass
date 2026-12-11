@@ -1,0 +1,8 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).faq;
+---
+<section id="faq"><h2>{copy.title}</h2>{copy.items.map((item, i) => <details open={i === 0}><summary>{item.q}</summary><p>{item.a}</p></details>)}</section>
+<style>
+h2 { margin: 0 0 40px; } details { border-top: 1px solid var(--border-strong); padding: 16px 0; } details:last-child { border-bottom: 1px solid var(--border-strong); } summary { cursor: pointer; font-weight: 600; } p { margin: 16px 0 0; }
+</style>
