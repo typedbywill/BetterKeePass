@@ -94,9 +94,7 @@ const EntryRow = memo(function EntryRow({
 
   const hasUsername = Boolean(entry.username);
   const hasPassword = Boolean(entry.hasPassword);
-  const hasTotp =
-    Boolean(entry.hasOtp) ||
-    entry.tags.some((tag) => tag.toLowerCase() === 'otp' || tag.toLowerCase() === 'totp');
+  const hasTotp = Boolean(entry.hasOtp);
   const hasPasskey =
     Boolean(entry.hasPasskey) ||
     entry.tags.some((tag) => tag.toLowerCase() === 'passkey');

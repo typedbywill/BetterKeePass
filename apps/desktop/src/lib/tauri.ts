@@ -213,6 +213,7 @@ export interface NewEntryPayload {
   title: string;
   username?: string;
   password?: string;
+  totp?: string;
   url?: string;
   notes?: string;
   tags: string[];
@@ -225,6 +226,8 @@ export interface EntryPatchPayload {
   title?: string;
   username?: string;
   password?: string;
+  /** An empty string removes the existing TOTP configuration. */
+  totp?: string;
   url?: string;
   notes?: string;
   tags?: string[];
@@ -774,12 +777,12 @@ export const api = {
         tags: payload.tags,
         groupPath: payload.groupPath ?? '',
         hasPassword: Boolean(payload.password),
-        hasOtp: payload.tags.some((t) => t.toLowerCase() === 'otp' || t.toLowerCase() === 'totp'),
+        hasOtp: Boolean(payload.totp),
         hasPasskey: payload.tags.some((t) => t.toLowerCase() === 'passkey'),
         hasNotes: Boolean(payload.notes?.trim()),
       },
       notes: payload.notes ?? '',
-      hasOtp: false,
+      hasOtp: Boolean(payload.totp),
       customFields: (payload.customFields ?? []).map((f) => ({
         name: f.name,
         value: f.protected ? null : f.value,
@@ -818,6 +821,10 @@ export const api = {
     if (patch.password !== undefined) {
       found._secret = patch.password;
       found.summary.hasPassword = patch.password.length > 0;
+    }
+    if (patch.totp !== undefined) {
+      found.hasOtp = Boolean(patch.totp);
+      found.summary.hasOtp = found.hasOtp;
     }
     if (patch.customIconBase64 !== undefined) {
       found.summary.customIconUuid = `mock-icon-${uuid}`;

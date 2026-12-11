@@ -24,11 +24,7 @@ async function unlockDemoVault() {
   });
   const skipPin = await screen.findByRole('button', { name: /Agora não/i });
   fireEvent.click(skipPin);
-  await waitFor(() => {
-    expect(
-      screen.queryByRole('dialog', { name: /Criar PIN de desbloqueio/i }),
-    ).not.toBeInTheDocument();
-  });
+  await screen.findByRole('complementary', { name: 'Navegação do cofre' });
 }
 
 describe('BetterKeePass Desktop UI', () => {
@@ -143,6 +139,49 @@ describe('BetterKeePass Desktop UI', () => {
     });
     expect(await within(detail).findByDisplayValue('hubot')).toBeInTheDocument();
     spy.mockRestore();
+  });
+
+  it('sets up TOTP when creating an entry and supports replacing and removing it', async () => {
+    renderApp();
+    await unlockDemoVault();
+
+    fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
+    const detail = within(screen.getByRole('region', { name: 'Detalhes da entrada' }));
+    const save = () => fireEvent.click(detail.getByRole('button', { name: 'Salvar entrada' }));
+    const fillTotp = async (button: string, value: string) => {
+      fireEvent.click(await detail.findByRole('button', { name: button }));
+      const input = detail.getByLabelText('Chave Base32 ou link otpauth://');
+      expect(input).toHaveAttribute('type', 'password');
+      fireEvent.change(input, { target: { value } });
+    };
+
+    fireEvent.change(detail.getByLabelText('Título'), { target: { value: 'Conta com TOTP' } });
+    await fillTotp('Configurar TOTP', 'JBSWY3DPEHPK3PXP');
+    save();
+    expect(await detail.findByRole('button', { name: 'Copiar TOTP' })).toBeInTheDocument();
+
+    const update = vi.spyOn(api, 'updateEntry').mockRejectedValueOnce('invalid_totp_setup');
+    try {
+      await fillTotp('Trocar chave TOTP', 'invalid-key');
+      save();
+      expect(await detail.findByRole('alert')).toHaveTextContent('Insira uma chave Base32 válida');
+      const input = detail.getByLabelText('Chave Base32 ou link otpauth://');
+      expect(input).toHaveValue('invalid-key');
+
+      const uri = 'otpauth://totp/Example?secret=GEZDGNBVGY3TQOJQ&digits=8';
+      fireEvent.change(input, { target: { value: uri } });
+      save();
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith(expect.any(String), { totp: uri }));
+
+      fireEvent.click(await detail.findByRole('button', { name: 'Remover TOTP' }));
+      expect(detail.getByText('O TOTP será removido ao salvar a entrada.')).toBeInTheDocument();
+      save();
+      await waitFor(() => expect(update).toHaveBeenLastCalledWith(expect.any(String), { totp: '' }));
+      expect(await detail.findByRole('button', { name: 'Configurar TOTP' })).toBeInTheDocument();
+      expect(detail.queryByRole('button', { name: 'Copiar TOTP' })).not.toBeInTheDocument();
+    } finally {
+      update.mockRestore();
+    }
   });
 
   it('handles keyboard shortcuts for navigation, new entry modal, shortcuts dialog, and copy toast', async () => {

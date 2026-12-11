@@ -34,6 +34,7 @@ mod ipc;
 mod remote;
 
 const MAX_FAVICON_BYTES: u64 = 262_144;
+const OTP_FIELD: &str = "otp";
 /// Tempo até tentar de novo um domínio sem favicon.
 const FAVICON_MISS_TTL: Duration = Duration::from_secs(60 * 60 * 24);
 
@@ -244,7 +245,11 @@ impl From<EntryDetails> for EntryDetailsDto {
             summary: value.summary,
             notes: value.notes,
             has_otp: value.has_otp,
-            custom_fields: value.custom_fields,
+            custom_fields: value
+                .custom_fields
+                .into_iter()
+                .filter(|field| field.name != OTP_FIELD)
+                .collect(),
             attachments: value.attachments,
         }
     }
@@ -308,6 +313,7 @@ struct NewEntryPayload {
     title: String,
     username: Option<String>,
     password: Option<String>,
+    totp: Option<String>,
     url: Option<String>,
     notes: Option<String>,
     #[serde(default)]
@@ -324,6 +330,7 @@ struct EntryPatchPayload {
     title: Option<String>,
     username: Option<String>,
     password: Option<String>,
+    totp: Option<String>,
     url: Option<String>,
     notes: Option<String>,
     tags: Option<Vec<String>>,
@@ -331,6 +338,33 @@ struct EntryPatchPayload {
     custom_icon_base64: Option<String>,
     custom_fields: Option<Vec<CustomFieldPayload>>,
     remove_custom_fields: Option<Vec<String>>,
+}
+
+fn entry_custom_fields(
+    fields: Vec<CustomFieldPayload>,
+    totp: Option<String>,
+) -> Result<Vec<CustomFieldInput>, String> {
+    let mut fields: Vec<_> = fields
+        .into_iter()
+        .filter_map(|field| {
+            let name = field.name.trim();
+            (!name.is_empty() && (totp.is_none() || name != OTP_FIELD)).then(|| CustomFieldInput {
+                name: name.to_owned(),
+                value: SecretString::from(field.value),
+                protected: field.protected,
+            })
+        })
+        .collect();
+    if let Some(input) = totp.map(Zeroizing::new).filter(|input| !input.is_empty()) {
+        let value = bkp_core::totp::normalize_totp_setup(&input)
+            .map_err(|_| "invalid_totp_setup".to_owned())?;
+        fields.push(CustomFieldInput {
+            name: OTP_FIELD.to_owned(),
+            value,
+            protected: true,
+        });
+    }
+    Ok(fields)
 }
 
 fn with_vault_mut<T>(
@@ -989,6 +1023,7 @@ fn add_entry(state: State<'_, AppState>, payload: NewEntryPayload) -> Result<Str
         .as_deref()
         .map(decode_custom_icon_b64)
         .transpose()?;
+    let custom_fields = entry_custom_fields(payload.custom_fields, payload.totp)?;
     with_vault_mut(&state, |u| {
         let uuid = u
             .vault
@@ -1001,16 +1036,7 @@ fn add_entry(state: State<'_, AppState>, payload: NewEntryPayload) -> Result<Str
                     url: payload.url,
                     notes: payload.notes,
                     tags: payload.tags,
-                    custom_fields: payload
-                        .custom_fields
-                        .into_iter()
-                        .filter(|f| !f.name.trim().is_empty())
-                        .map(|f| CustomFieldInput {
-                            name: f.name.trim().to_owned(),
-                            value: SecretString::from(f.value),
-                            protected: f.protected,
-                        })
-                        .collect(),
+                    custom_fields,
                 },
             )
             .map_err(|e| e.to_string())?;
@@ -1040,6 +1066,11 @@ fn update_entry(
         .as_deref()
         .map(decode_custom_icon_b64)
         .transpose()?;
+    let mut remove_custom_fields = patch.remove_custom_fields.unwrap_or_default();
+    if patch.totp.as_deref() == Some("") {
+        remove_custom_fields.push(OTP_FIELD.to_owned());
+    }
+    let custom_fields = entry_custom_fields(patch.custom_fields.unwrap_or_default(), patch.totp)?;
     with_vault_mut(&state, |u| {
         u.vault
             .edit_entry(
@@ -1051,18 +1082,8 @@ fn update_entry(
                     url: patch.url,
                     notes: patch.notes,
                     tags: patch.tags,
-                    custom_fields: patch
-                        .custom_fields
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|f| !f.name.trim().is_empty())
-                        .map(|f| CustomFieldInput {
-                            name: f.name.trim().to_owned(),
-                            value: SecretString::from(f.value),
-                            protected: f.protected,
-                        })
-                        .collect(),
-                    remove_custom_fields: patch.remove_custom_fields.unwrap_or_default(),
+                    custom_fields,
+                    remove_custom_fields,
                 },
             )
             .map_err(|e| e.to_string())?;

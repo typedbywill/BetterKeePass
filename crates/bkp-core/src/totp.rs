@@ -3,7 +3,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use keepass::db::{Entry, TOTP};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -24,7 +24,11 @@ pub fn normalize_totp_setup(input: &str) -> Result<SecretString> {
             return Err(invalid());
         }
         // KeePass usa oito dígitos por padrão. URIs otpauth usam seis quando omitidos.
-        format!("otpauth://totp/{label}?digits=6&{query}")
+        if query.split('&').any(|pair| pair.starts_with("digits=")) {
+            input.to_owned()
+        } else {
+            format!("otpauth://totp/{label}?digits=6&{query}")
+        }
     } else {
         let key = Zeroizing::new(
             input
@@ -33,13 +37,19 @@ pub fn normalize_totp_setup(input: &str) -> Result<SecretString> {
                 .map(|c| c.to_ascii_uppercase())
                 .collect::<String>(),
         );
-        if !key.trim_end_matches('=').bytes().all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7')) {
+        if !key
+            .trim_end_matches('=')
+            .bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'2'..=b'7'))
+        {
             return Err(invalid());
         }
-        format!("otpauth://totp/BetterKeePass?digits=6&secret={}", key.as_str())
+        format!(
+            "otpauth://totp/BetterKeePass?digits=6&secret={}",
+            key.as_str()
+        )
     };
     let uri = SecretString::from(uri);
-    use secrecy::ExposeSecret as _;
     let otp: TOTP = uri.expose_secret().parse().map_err(|_| invalid())?;
     validate_otp(&otp)?;
     if Zeroizing::new(otp.get_secret()).is_empty() {
@@ -50,7 +60,9 @@ pub fn normalize_totp_setup(input: &str) -> Result<SecretString> {
 
 fn validate_otp(otp: &TOTP) -> Result<()> {
     if otp.period == 0 || !(1..=10).contains(&otp.digits) {
-        return Err(CoreError::InvalidInput("configuração TOTP inválida".to_owned()));
+        return Err(CoreError::InvalidInput(
+            "configuração TOTP inválida".to_owned(),
+        ));
     }
     Ok(())
 }
@@ -93,5 +105,44 @@ fn from_keepass_otp(otp: &TOTP, unix_secs: u64) -> OtpCode {
         code: generated.code,
         valid_for_secs: generated.valid_for.as_secs(),
         period_secs: generated.period.as_secs(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_preserves_explicit_parameters_and_defaults_to_six_digits() {
+        let raw = normalize_totp_setup("gez dgnbv gy3tqojq gezdgnbvgy3tqojq").unwrap();
+        let uri =
+            normalize_totp_setup("otpauth://totp/Example?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
+                .unwrap();
+        let raw_code = totp_from_uri_at(raw.expose_secret(), 59).unwrap();
+        assert_eq!(raw_code.code, "287082");
+        assert_eq!(raw_code, totp_from_uri_at(uri.expose_secret(), 59).unwrap());
+
+        let explicit =
+            "otpauth://totp/Example?secret=GEZDGNBVGY3TQOJQ&algorithm=SHA256&digits=8&period=60";
+        let uri = normalize_totp_setup(explicit).unwrap();
+        assert_eq!(uri.expose_secret(), explicit);
+        let code = totp_from_uri_at(uri.expose_secret(), 59).unwrap();
+        assert_eq!(code.code.len(), 8);
+        assert_eq!(code.period_secs, 60);
+    }
+
+    #[test]
+    fn setup_rejects_invalid_or_unsupported_input() {
+        for input in [
+            "",
+            "A",
+            "ABCD&secret=JBSWY3DPEHPK3PXP",
+            "otpauth://hotp/Example?secret=JBSWY3DPEHPK3PXP",
+            "otpauth://totp/Example?secret=",
+            "otpauth://totp/Example?secret=JBSWY3DPEHPK3PXP&period=0",
+            "otpauth://totp/Example?secret=JBSWY3DPEHPK3PXP&digits=100",
+        ] {
+            assert!(normalize_totp_setup(input).is_err(), "input: {input}");
+        }
     }
 }

@@ -55,6 +55,8 @@ import {
 
 const QUICK_BUILTIN_ICONS = [0, 1, 3, 19, 23, 28, 30, 38, 45, 62, 65, 68];
 
+type TotpDraft = { mode: 'edit'; input: string; invalid?: boolean } | { mode: 'remove' };
+
 function formatTotpCode(code: string): string {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
   if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
@@ -128,6 +130,7 @@ export function EntryDetail({
   const [passwordDraft, setPasswordDraft] = useState('');
   const [urlDraft, setUrlDraft] = useState('');
   const [notesDraft, setNotesDraft] = useState('');
+  const [totpDraft, setTotpDraft] = useState<TotpDraft | null>(null);
   const [customFieldsDraft, setCustomFieldsDraft] = useState<
     Array<{ name: string; value: string; protected: boolean; dirty?: boolean }>
   >([]);
@@ -164,6 +167,18 @@ export function EntryDetail({
     queryFn: () => api.getHistory(selectedEntryId!),
     enabled: Boolean(selectedEntryId) && !entryModalOpen,
   });
+
+  useEffect(() => {
+    setTotpDraft(null);
+  }, [entryModalOpen, selectedEntryId, presentationMode]);
+
+  function handleSaveError(error: unknown) {
+    if (error === 'invalid_totp_setup') {
+      setTotpDraft((draft) => draft?.mode === 'edit' ? { ...draft, invalid: true } : draft);
+    } else {
+      pushToast({ kind: 'danger', title: t.entrySaveError });
+    }
+  }
 
   // Reset form when switching to creation mode
   useEffect(() => {
@@ -228,7 +243,7 @@ export function EntryDetail({
   }, [totpQuery.data]);
 
   useEffect(() => {
-    if (!detailsQuery.data?.hasOtp || presentationMode) return;
+    if (entryModalOpen || !detailsQuery.data?.hasOtp || presentationMode) return;
     const timer = setInterval(() => {
       setTotpRemaining((prev) => {
         if (prev <= 1) {
@@ -239,7 +254,7 @@ export function EntryDetail({
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [detailsQuery.data?.hasOtp, presentationMode, totpQuery]);
+  }, [entryModalOpen, detailsQuery.data?.hasOtp, presentationMode, totpQuery]);
 
   useEffect(() => {
     if (editRequestNonce > 0) {
@@ -248,9 +263,11 @@ export function EntryDetail({
   }, [editRequestNonce]);
 
   const updateMutation = useMutation({
+    gcTime: 0,
     mutationFn: ({ uuid, patch }: { uuid: string; patch: EntryPatchPayload }) =>
       api.updateEntry(uuid, patch),
     onMutate: async ({ uuid, patch }) => {
+      if (patch.totp !== undefined) return;
       await queryClient.cancelQueries({ queryKey: ['entry-details', uuid] });
       const prevDetails = queryClient.getQueryData<EntryDetailsView>(['entry-details', uuid]);
       if (prevDetails) {
@@ -289,10 +306,12 @@ export function EntryDetail({
       );
       return { prevDetails };
     },
-    onError: (_err, vars, ctx) => {
+    onError: (error, vars, ctx) => {
       if (ctx?.prevDetails) {
         queryClient.setQueryData(['entry-details', vars.uuid], ctx.prevDetails);
       }
+      const ui = useUiStore.getState();
+      if (ui.selectedEntryId === vars.uuid && !ui.entryModalOpen) handleSaveError(error);
     },
     onSuccess: async (_data, vars) => {
       setIconDraft(null);
@@ -305,6 +324,11 @@ export function EntryDetail({
         queryClient.invalidateQueries({ queryKey: ['custom-icon'] }),
         queryClient.invalidateQueries({ queryKey: ['group-tree'] }),
       ]);
+      if (vars.patch.totp !== undefined) {
+        await queryClient.resetQueries({ queryKey: ['entry-totp', vars.uuid] });
+        const ui = useUiStore.getState();
+        if (ui.selectedEntryId === vars.uuid && !ui.entryModalOpen) setTotpDraft(null);
+      }
     },
   });
 
@@ -318,6 +342,7 @@ export function EntryDetail({
         queryClient.invalidateQueries({ queryKey: ['entry-details', vars.uuid] }),
         queryClient.invalidateQueries({ queryKey: ['entry-history', vars.uuid] }),
       ]);
+      await queryClient.resetQueries({ queryKey: ['entry-totp', vars.uuid] });
     },
   });
 
@@ -381,6 +406,9 @@ export function EntryDetail({
   const loadedPassword = passwordQuery.data ?? '';
   const passwordDirty =
     !entryModalOpen && !presentationMode && passwordQuery.data !== undefined && passwordDraft !== loadedPassword;
+  const totpChange = presentationMode || !totpDraft
+    ? undefined
+    : totpDraft.mode === 'remove' ? '' : totpDraft.input.trim() || undefined;
 
   const customFieldsDirty =
     removedCustomFields.length > 0 || customFieldsDraft.some((f) => Boolean(f.dirty));
@@ -393,6 +421,7 @@ export function EntryDetail({
         notesDraft !== details.notes ||
         parseTags(tagsDraft).join(',') !== details.summary.tags.join(',') ||
         passwordDirty ||
+        totpChange !== undefined ||
         iconDraft !== null ||
         customFieldsDirty),
   );
@@ -408,6 +437,7 @@ export function EntryDetail({
           groupPath: groupPathDraft.trim() || undefined,
           username: usernameDraft.trim() || undefined,
           password: passwordDraft || undefined,
+          totp: totpChange,
           url: urlDraft.trim() || undefined,
           notes: notesDraft.trim() || undefined,
           tags: parseTags(tagsDraft),
@@ -425,6 +455,8 @@ export function EntryDetail({
         pushToast({ kind: 'success', title: t.savedToast });
         await queryClient.invalidateQueries({ queryKey: ['entries'] });
         await queryClient.invalidateQueries({ queryKey: ['group-tree'] });
+      } catch (error) {
+        handleSaveError(error);
       } finally {
         setCreating(false);
       }
@@ -453,6 +485,9 @@ export function EntryDetail({
     if (passwordDirty) {
       patch.password = passwordDraft;
     }
+    if (totpChange !== undefined) {
+      patch.totp = totpChange;
+    }
     if (iconDraft?.kind === 'custom') {
       patch.customIconBase64 = iconDraft.dataUrl;
     } else if (iconDraft?.kind === 'builtin') {
@@ -470,7 +505,13 @@ export function EntryDetail({
       patch.removeCustomFields = removedCustomFields;
     }
     if (Object.keys(patch).length > 0) {
-      updateMutation.mutate({ uuid, patch });
+      try {
+        await updateMutation.mutateAsync({ uuid, patch });
+      } catch {
+        // The mutation reports the save error and keeps the draft available.
+      } finally {
+        updateMutation.reset();
+      }
     }
   }
 
@@ -908,34 +949,96 @@ export function EntryDetail({
           </div>
 
           {/* TOTP */}
-          {!entryModalOpen && details?.hasOtp && totpQuery.data && !presentationMode && (
+          {!presentationMode && (
             <div className="flex flex-col gap-1.5 min-w-0">
-              <label className="text-xs font-medium text-fg-muted">{t.totpCode}</label>
-              <div className="flex items-center justify-between gap-3 h-9">
-                <p className="text-xl font-mono font-semibold tracking-wider text-accent tabular-nums">
-                  {formatTotpCode(totpQuery.data.code)}
-                </p>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <ProgressRing
-                      value={totpRemaining}
-                      max={totpQuery.data.periodSecs}
-                      size={26}
-                    />
-                    <span className="text-xs font-mono text-fg-muted tabular-nums w-7 text-right">
-                      {totpRemaining}s
-                    </span>
+              <span className="text-xs font-medium text-fg-muted">{t.totpCode}</span>
+              {details?.hasOtp && totpQuery.data && !totpDraft && (
+                <div className="flex items-center justify-between gap-3 h-9">
+                  <p className="text-xl font-mono font-semibold tracking-wider text-accent tabular-nums">
+                    {formatTotpCode(totpQuery.data.code)}
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <ProgressRing
+                        value={totpRemaining}
+                        max={totpQuery.data.periodSecs}
+                        size={26}
+                      />
+                      <span className="text-xs font-mono text-fg-muted tabular-nums w-7 text-right">
+                        {totpRemaining}s
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => void handleCopy('totp')}
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t.copyTotp}
+                    </Button>
                   </div>
+                </div>
+              )}
+              {totpDraft?.mode === 'edit' && (
+                <>
+                  <Input
+                    type="password"
+                    aria-label={t.totpSetupInput}
+                    aria-invalid={totpDraft.invalid}
+                    aria-describedby={totpDraft.invalid ? 'totp-setup-error' : undefined}
+                    placeholder={t.totpSetupInput}
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoFocus
+                    disabled={creating || updateMutation.isPending}
+                    value={totpDraft.input}
+                    onChange={(e) => setTotpDraft({ mode: 'edit', input: e.target.value })}
+                    className="h-9 font-mono"
+                  />
+                  {totpDraft.invalid && (
+                    <p id="totp-setup-error" role="alert" className="text-xs text-danger">
+                      {t.totpSetupInvalid}
+                    </p>
+                  )}
+                </>
+              )}
+              {totpDraft?.mode === 'remove' && <p className="text-xs text-fg-muted">{t.totpRemovePending}</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {totpDraft ? (
                   <Button
                     type="button"
                     size="sm"
-                    variant="secondary"
-                    onPress={() => void handleCopy('totp')}
+                    variant="ghost"
+                    onPress={() => setTotpDraft(null)}
+                    isDisabled={creating || updateMutation.isPending}
                   >
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t.copyTotp}
+                    {t.cancel}
                   </Button>
-                </div>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => setTotpDraft({ mode: 'edit', input: '' })}
+                      isDisabled={creating || updateMutation.isPending}
+                    >
+                      {details?.hasOtp ? t.totpReplace : t.totpSetup}
+                    </Button>
+                    {details?.hasOtp && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => setTotpDraft({ mode: 'remove' })}
+                        isDisabled={updateMutation.isPending}
+                      >
+                        {t.totpRemove}
+                      </Button>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           )}

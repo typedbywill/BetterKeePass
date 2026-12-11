@@ -945,11 +945,7 @@ fn extract_icon_meta(icon: Option<&Icon>) -> (Option<usize>, Option<Uuid>) {
 fn summarize_entry(entry: &EntryRef<'_>, group_path: &str) -> EntrySummary {
     let (icon_id, custom_icon_uuid) = extract_icon_meta(entry.icon());
     let has_password = entry.get_password().is_some_and(|p| !p.is_empty());
-    let has_otp = entry.get_raw_otp_value().is_some()
-        || entry
-            .tags
-            .iter()
-            .any(|t| t.eq_ignore_ascii_case("otp") || t.eq_ignore_ascii_case("totp"));
+    let has_otp = entry.get_raw_otp_value().is_some();
     let has_passkey = entry.tags.iter().any(|t| t.eq_ignore_ascii_case("Passkey"))
         || entry
             .get("KPEX_PASSKEY_CREDENTIAL_ID")
