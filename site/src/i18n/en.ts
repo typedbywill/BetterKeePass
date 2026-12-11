@@ -92,7 +92,7 @@ export const en = {
   },
   android: {
     title: 'A native app on your phone',
-    body: 'The Android app is written in Kotlin and shares its vault code with the desktop app. It opens a file on the phone or the same server profile you use on the computer.',
+    body: 'The Android app is written in Kotlin and shares its vault code with the desktop app. It opens a file on the phone or the same server you use on the computer.',
     items: [
       { title: 'Autofill', body: 'Fills logins in apps and websites through the Android autofill service.' },
       { title: 'Biometrics', body: 'Unlocks with your fingerprint or face, backed by the Android Keystore.' },
@@ -122,7 +122,7 @@ export const en = {
     doesTitle: 'What the app does',
     does: [
       'Your server only receives the encrypted .kdbx. The master password never leaves the device.',
-      'On desktop, the Rust core holds the secrets. The interface receives a password only when you ask to see it.',
+      'On desktop, the entry list reaches the interface without passwords. A password is loaded only when you open its entry.',
       'The vault locks after a period of inactivity that you choose.',
       'For SFTP, you confirm the server’s key before any credential is sent. If the key changes later, the connection is refused.',
     ],

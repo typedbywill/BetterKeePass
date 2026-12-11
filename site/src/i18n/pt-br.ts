@@ -124,7 +124,7 @@ export const ptBr: Copy = {
     doesTitle: 'O que o app faz',
     does: [
       'Seu servidor só recebe o .kdbx criptografado. A senha mestra nunca sai do aparelho.',
-      'No desktop, os segredos ficam no núcleo em Rust. A interface só recebe uma senha quando você pede para ver.',
+      'No desktop, a lista de entradas chega à interface sem as senhas. Uma senha só é carregada quando você abre a entrada dela.',
       'O cofre bloqueia depois do tempo de inatividade que você escolher.',
       'No SFTP, você confirma a chave do servidor antes de qualquer credencial ser enviada. Se a chave mudar depois, a conexão é recusada.',
     ],
