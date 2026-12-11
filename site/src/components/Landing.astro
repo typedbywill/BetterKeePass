@@ -1,0 +1,22 @@
+---
+import { format, getCopy, type Locale } from '../i18n';
+import { loadRelease } from '../lib/release';
+import Footer from './Footer.astro';
+const { locale } = Astro.props as { locale: Locale };
+const copy = getCopy(locale);
+const release = await loadRelease();
+const sections = ['file', 'sync', 'daily', 'android', 'compare', 'security', 'download', 'terminal', 'faq'] as const;
+---
+<header class="hero">
+  <h1>{copy.hero.title}</h1>
+  <p>{copy.hero.lead}</p>
+</header>
+{sections.map(id => <section id={id}><h2>{id === 'download' ? format(copy.download.title, { version: release.version }) : copy[id].title}</h2></section>)}
+<Footer locale={locale} />
+<style>
+  .hero { padding: 40px 0 64px; }
+  h1 { max-width: 17ch; margin: 0 0 24px; }
+  .hero p { color: var(--fg-muted); font-size: 20px; }
+  section { min-height: 45vh; padding: 64px 0; border-top: 1px solid var(--border); scroll-margin-top: 80px; }
+  h2 { margin: 0; }
+</style>

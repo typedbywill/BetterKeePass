@@ -1,0 +1,12 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const { locale } = Astro.props as { locale: Locale };
+const { footer } = getCopy(locale);
+---
+<footer>
+  <p>{footer.license}</p>
+  <p>{footer.independent}</p>
+  <p>{footer.privacy}</p>
+  <a href="https://github.com/typedbywill/BetterKeePass/issues">{footer.issues}</a>
+</footer>
+<style>footer { border-top: 1px solid var(--border); padding-top: 24px; color: var(--fg-muted); font-size: 15px; } footer p { margin: 0 0 8px; }</style>

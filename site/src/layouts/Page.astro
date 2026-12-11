@@ -1,0 +1,92 @@
+---
+import '../styles/global.css';
+import { getCopy, localePath, sectionPath, type Locale } from '../i18n';
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const copy = getCopy(locale);
+const sections = ['file', 'sync', 'daily', 'android', 'compare', 'security', 'download', 'terminal', 'faq'] as const;
+const origin = 'https://typedbywill.github.io';
+const other = locale === 'en' ? 'pt-br' : 'en';
+---
+<!doctype html>
+<html lang={copy.lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{copy.meta.title}</title>
+    <meta name="description" content={copy.meta.description} />
+    <link rel="canonical" href={origin + localePath(locale)} />
+    <link rel="alternate" hreflang="en" href={origin + localePath('en')} />
+    <link rel="alternate" hreflang="pt-BR" href={origin + localePath('pt-br')} />
+    <link rel="alternate" hreflang="x-default" href={origin + localePath('en')} />
+    <link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL}brand-icon.svg`} />
+    <meta name="theme-color" content="#f2f3f0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#202428" media="(prefers-color-scheme: dark)" />
+  </head>
+  <body>
+    <a class="skip" href="#main">{copy.a11y.skip}</a>
+    <header class="mobile-bar">
+      <a class="brand" href={localePath(locale)}>{copy.nav.root}</a>
+      <a class="button button--primary" href={sectionPath(locale, 'download')}>{copy.nav.download}</a>
+      <details class="mobile-menu">
+        <summary>{copy.a11y.menu}</summary>
+        <nav aria-label={copy.a11y.nav}>
+          {sections.map(id => <a href={sectionPath(locale, id)} data-section={id}>{copy.nav[id]}</a>)}
+          <a href="https://github.com/typedbywill/BetterKeePass">{copy.nav.github}</a>
+          <a href={localePath(other)} lang={other === 'en' ? 'en' : 'pt-BR'}>{copy.a11y.otherLanguage}</a>
+        </nav>
+      </details>
+    </header>
+    <div class="shell">
+      <aside class="sidebar">
+        <nav aria-label={copy.a11y.nav}>
+          <a class="tree-root" href={localePath(locale)}>{copy.nav.root}</a>
+          <div class="tree">
+            {sections.map(id => <a class:list={{ download: id === 'download' }} href={sectionPath(locale, id)} data-section={id}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6h7l2 2h9v10H3z" /></svg>{copy.nav[id]}</a>)}
+          </div>
+          <a class="side-link" href="https://github.com/typedbywill/BetterKeePass">{copy.nav.github}</a>
+          <a class="side-link" href={localePath(other)} lang={other === 'en' ? 'en' : 'pt-BR'}>{copy.a11y.otherLanguage}</a>
+        </nav>
+      </aside>
+      <main id="main"><slot /></main>
+    </div>
+    <script>
+      const links = document.querySelectorAll<HTMLAnchorElement>('[data-section]');
+      const observer = new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          links.forEach(link => {
+            if (link.dataset.section === entry.target.id) link.setAttribute('aria-current', 'location');
+            else link.removeAttribute('aria-current');
+          });
+        }
+      }, { rootMargin: '-20% 0px -65% 0px' });
+      document.querySelectorAll('section[id]').forEach(section => observer.observe(section));
+      document.querySelectorAll<HTMLAnchorElement>('.mobile-menu nav a').forEach(link => link.addEventListener('click', () => {
+        document.querySelector<HTMLDetailsElement>('.mobile-menu')?.removeAttribute('open');
+      }));
+    </script>
+  </body>
+</html>
+<style>
+  .skip { position: fixed; z-index: 10; top: 8px; left: 8px; padding: 8px; background: var(--surface); transform: translateY(-200%); }
+  .skip:focus { transform: translateY(0); }
+  .mobile-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--bg-subtle); border-bottom: 1px solid var(--border); font-size: 15px; }
+  .brand { font-weight: 600; text-decoration: none; margin-right: auto; }
+  summary { cursor: pointer; }
+  .mobile-menu nav { position: absolute; right: 0; top: 100%; display: grid; min-width: 220px; max-height: calc(100vh - 64px); overflow: auto; padding: 8px; background: var(--surface); border: 1px solid var(--border); }
+  .mobile-menu nav a, .tree a, .side-link { display: flex; gap: 8px; padding: 8px 12px; text-decoration: none; }
+  .mobile-menu nav a:hover, .tree a:hover, .side-link:hover { background: var(--surface-hover); }
+  [aria-current] { background: var(--accent-subtle); color: var(--accent); font-weight: 600; }
+  .sidebar { display: none; }
+  main { min-width: 0; padding: 40px 24px 64px; }
+  @media (min-width: 1024px) {
+    .mobile-bar { display: none; }
+    .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+    .sidebar { display: block; position: sticky; top: 0; height: 100vh; overflow: auto; padding: 40px 16px; border-right: 1px solid var(--border); background: var(--bg-subtle); font-size: 15px; }
+    .tree-root { display: block; padding: 8px 12px; font-weight: 600; text-decoration: none; }
+    .tree { margin: 8px 0 24px 20px; border-left: 1px solid var(--border-strong); }
+    .tree svg { width: 20px; flex: none; }
+    .tree .download { font-weight: 600; color: var(--accent); }
+    main { padding: 64px clamp(40px, 6vw, 112px) 112px; }
+  }
+</style>

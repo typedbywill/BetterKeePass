@@ -1,0 +1,70 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+:root {
+  color-scheme: light;
+
+  --bg: #f2f3f0;
+  --bg-subtle: #e9ece8;
+  --bg-muted: #e2e7e2;
+  --surface: #fafbf8;
+  --surface-hover: #e7ece7;
+  --border: #d2dad3;
+  --border-strong: #b4c0b7;
+  --fg: #252d2b;
+  --fg-muted: #4c5b55;
+  --fg-subtle: #607069;
+  --accent: #286d55;
+  --accent-hover: #205a46;
+  --accent-subtle: rgba(40, 109, 85, 0.12);
+  --accent-fg: #ffffff;
+  --danger: #a73535;
+  --danger-subtle: rgba(167, 53, 53, 0.1);
+  --warning: #855a13;
+  --warning-subtle: rgba(133, 90, 19, 0.12);
+  --ring: #286d55;
+}
+
+@media (prefers-color-scheme: dark) {
+:root {
+  color-scheme: dark;
+
+  --bg: #202428;
+  --bg-subtle: #1c2024;
+  --bg-muted: #252b2f;
+  --surface: #292e33;
+  --surface-hover: #343a40;
+  --border: #3b4248;
+  --border-strong: #59636a;
+  --fg: #e4e8e7;
+  --fg-muted: #b4bfbc;
+  --fg-subtle: #9aa9a4;
+  --accent: #7dbaa1;
+  --accent-hover: #97cbb5;
+  --accent-subtle: rgba(125, 186, 161, 0.16);
+  --accent-fg: #142c23;
+  --danger: #e28b88;
+  --danger-subtle: rgba(226, 139, 136, 0.14);
+  --warning: #d9b77a;
+  --warning-subtle: rgba(217, 183, 122, 0.14);
+  --ring: #7dbaa1;
+}
+
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 "Geist Variable", sans-serif; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -.03em; line-height: 1.05; text-wrap: balance; }
+h1 { font-size: clamp(40px, 5.5vw, 72px); }
+h2 { font-size: 40px; }
+h3 { font-size: 28px; }
+p { max-width: 64ch; }
+code, pre { font-family: "Geist Mono Variable", monospace; }
+.button { display: inline-flex; align-items: center; justify-content: center; padding: 8px 16px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 15px; font-weight: 600; text-decoration: none; }
+.button--primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.button--primary:hover { background: var(--accent-hover); }
+.button--secondary { background: var(--surface); color: var(--fg); }
+.button--secondary:hover { background: var(--surface-hover); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

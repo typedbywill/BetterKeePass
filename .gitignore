@@ -25,3 +25,5 @@ node_modules/
 /apps/android/*.keystore
 /apps/android/keystore.properties
 /release-artifacts/
+/site/dist/
+/site/.astro/
