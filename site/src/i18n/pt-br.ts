@@ -72,7 +72,7 @@ export const ptBr: Copy = {
     title: 'Feito para as vinte vezes por dia em que você abre o cofre',
     search: {
       title: 'Ache pelo teclado',
-      body: 'Ctrl+K busca entradas e ações. Filtros como title:, tag: e group: ajudam quando o cofre é grande.',
+      body: 'Ctrl+K encontra entradas, pastas e ações. Dá para copiar uma senha sem abrir a entrada.',
       alt: 'Paleta de comandos aberta sobre o cofre, com resultados de busca',
     },
     totp: {
@@ -155,7 +155,7 @@ export const ptBr: Copy = {
   },
   terminal: {
     title: 'O mesmo cofre, pelo terminal',
-    body: 'A ferramenta bkp busca, edita, sincroniza e mescla cofres. Também importa do Bitwarden, do 1Password e de CSV.',
+    body: 'A ferramenta bkp busca, edita, sincroniza e mescla cofres. Filtros como title:, tag: e group: ajudam quando o cofre é grande. Ela também importa do Bitwarden, do 1Password e de CSV.',
     nix: 'Com Nix, dá para rodar sem instalar. O flake traz a ferramenta de linha de comando; o app desktop ainda não está incluído.',
     copy: 'Copiar',
     copied: 'Copiado',

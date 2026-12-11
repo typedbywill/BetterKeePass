@@ -70,7 +70,7 @@ export const en = {
     title: 'Made for the twenty times a day you open it',
     search: {
       title: 'Find it from the keyboard',
-      body: 'Ctrl+K searches entries and actions. Filters such as title:, tag: and group: narrow down a large vault.',
+      body: 'Ctrl+K finds entries, folders and actions. You can copy a password without opening its entry.',
       alt: 'Command palette open over the vault with search results',
     },
     totp: {
@@ -153,7 +153,7 @@ export const en = {
   },
   terminal: {
     title: 'The same vault, from the terminal',
-    body: 'The bkp tool searches, edits, syncs and merges vaults. It also imports from Bitwarden, 1Password and CSV.',
+    body: 'The bkp tool searches, edits, syncs and merges vaults. Filters such as title:, tag: and group: narrow down a large one. It also imports from Bitwarden, 1Password and CSV.',
     nix: 'With Nix, run it without installing. The flake packages the command line tool; the desktop app isn’t included yet.',
     copy: 'Copy',
     copied: 'Copied',
