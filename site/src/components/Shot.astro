@@ -1,0 +1,10 @@
+---
+import { shot } from '../lib/shots';
+import type { Locale } from '../i18n';
+const { name, locale, alt, eager = false } = Astro.props as { name: string; locale: Locale; alt: string; eager?: boolean };
+const { light, dark } = await shot(name, locale);
+---
+<picture class:list={{ screenshot: true, 'screenshot--hero': eager }}>
+  <source media="(prefers-color-scheme: dark)" srcset={dark.srcset} sizes="(max-width: 1023px) 100vw, 80vw" />
+  <img src={light.url} srcset={light.srcset} sizes="(max-width: 1023px) 100vw, 80vw" width={light.src.width} height={light.src.height} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} />
+</picture>

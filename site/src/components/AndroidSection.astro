@@ -1,0 +1,6 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).android;
+---
+<section id="android"><div class="layout"><div><h2>{copy.title}</h2><p>{copy.body}</p></div><dl>{copy.items.map(item => <div><dt>{item.title}</dt><dd>{item.body}</dd></div>)}</dl></div><p class="requires">{copy.requires}</p></section>
+<style>h2 { margin: 0 0 24px; } p { margin: 0; } dl { margin: 0; display: grid; gap: 24px; } dt { font-weight: 600; } dd { margin: 4px 0 0; color: var(--fg-muted); } .layout { display: grid; gap: 40px; } .requires { margin-top: 40px; color: var(--fg-muted); } @media (min-width: 1024px) { .layout { grid-template-columns: 1fr 1fr; gap: 64px; } }</style>

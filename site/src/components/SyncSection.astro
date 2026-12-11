@@ -1,0 +1,7 @@
+---
+import { getCopy, type Locale } from '../i18n';
+import SyncFigure from './SyncFigure.astro';
+const { locale } = Astro.props as { locale: Locale }; const copy = getCopy(locale).sync;
+---
+<section id="sync"><h2>{copy.title}</h2>{copy.body.map(text => <p>{text}</p>)}<p>{copy.offline}</p><p>{copy.syncthing}</p><SyncFigure locale={locale} /></section>
+<style>h2 { margin: 0 0 24px; max-width: 22ch; } p { margin: 0 0 16px; }</style>

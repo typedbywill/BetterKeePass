@@ -1,0 +1,8 @@
+---
+import { getCopy, type Locale } from '../i18n';
+import Shot from './Shot.astro';
+import ThemePicker from './ThemePicker.astro';
+const { locale } = Astro.props as { locale: Locale }; const copy = getCopy(locale).daily;
+---
+<section id="daily"><h2>{copy.title}</h2><div class="features">{(['search', 'totp', 'health'] as const).map(name => <article class={name}><div><h3>{copy[name].title}</h3><p>{copy[name].body}</p></div><Shot name={name} locale={locale} alt={copy[name].alt} /></article>)}</div><ThemePicker locale={locale} /></section>
+<style>h2 { margin: 0 0 40px; max-width: 24ch; } h3 { margin: 0 0 16px; } p { margin: 0; } .features { display: grid; gap: 64px; } article { display: grid; gap: 24px; align-items: center; } @media (min-width: 1024px) { article { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 40px; } .totp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .health { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .totp > div { order: 2; } }</style>

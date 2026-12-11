@@ -1,0 +1,9 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const copy = getCopy(Astro.props.locale as Locale).file;
+---
+<section id="file" class="file-layout"><div><h2>{copy.title}</h2>{copy.body.map(text => <p>{text}</p>)}</div><aside><h3>{copy.tipTitle}</h3><p>{copy.tip}</p></aside></section>
+<style>
+.file-layout { display: grid; gap: 40px; } h2 { margin: 0 0 24px; } p { margin: 0 0 16px; } aside { background: var(--bg-muted); padding: 24px; align-self: start; } aside h3 { font-size: 20px; margin: 0 0 12px; } aside p { margin: 0; }
+@media (min-width: 1024px) { .file-layout { grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); } }
+</style>

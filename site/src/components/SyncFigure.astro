@@ -1,0 +1,18 @@
+---
+import { getCopy, type Locale } from '../i18n';
+const f = getCopy(Astro.props.locale as Locale).sync.figure;
+const lists = [
+  { title: f.laptop, rows: [[f.bank, f.changed, true], [f.router, f.added, true], [f.library, f.same, false]] },
+  { title: f.phone, rows: [[f.bank, f.changedLater, true], [f.library, f.same, false]] },
+  { title: f.merged, rows: [[f.bank, f.result, true], [f.router, f.added, true], [f.library, f.same, false]] },
+] as const;
+---
+<figure role="group" aria-label={f.label}>
+  <div class="sources">{lists.slice(0, 2).map(list => <div class="vault"><h3>{list.title}</h3><ul>{list.rows.map(([title, state, changed]) => <li class:list={{ changed }}><span class="avatar" aria-hidden="true">{title[0]}</span><span><strong>{title}</strong><small>{state}</small></span></li>)}</ul></div>)}</div>
+  <svg class="connectors" viewBox="0 0 800 64" preserveAspectRatio="none" aria-hidden="true"><path d="M200 0 C200 40 400 24 400 64 M600 0 C600 40 400 24 400 64" /></svg>
+  <div class="vault merged"><h3>{lists[2].title}</h3><ul>{lists[2].rows.map(([title, state, changed]) => <li class:list={{ changed }}><span class="avatar" aria-hidden="true">{title[0]}</span><span><strong>{title}</strong><small>{state}</small></span></li>)}</ul></div>
+</figure>
+<style>
+figure { margin: 40px 0 0; } .sources { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; } .vault { min-width: 0; background: var(--surface); border: 1px solid var(--border-strong); } h3 { font-size: 17px; margin: 0; padding: 12px 16px; background: var(--bg-muted); } ul { list-style: none; padding: 0; margin: 0; } li { display: flex; gap: 12px; padding: 12px 16px; align-items: center; } li + li { border-top: 1px solid var(--border); } .avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; background: var(--bg-muted); font-weight: 600; } .changed .avatar { color: var(--accent); background: var(--accent-subtle); } strong, small { display: block; } small { color: var(--fg-muted); font-size: 15px; line-height: 1.4; } .connectors { display: block; width: 100%; height: 64px; fill: none; stroke: var(--border-strong); stroke-width: 2; } .merged { max-width: 50%; margin: auto; }
+@media (max-width: 700px) { .sources { grid-template-columns: 1fr; gap: 40px; position: relative; } .sources::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--border-strong); z-index: -1; } .connectors path { display: none; } .connectors { height: 40px; width: 1px; background: var(--border-strong); margin: auto; } .merged { max-width: none; } }
+</style>

@@ -1,0 +1,42 @@
+---
+import { format, getCopy, type Locale } from '../i18n';
+import type { Release } from '../lib/release';
+import Shot from './Shot.astro';
+const { locale, release } = Astro.props as { locale: Locale; release: Release };
+const copy = getCopy(locale);
+const file = (group: 'windows' | 'macos' | 'android' | 'linux', label: string) => release.downloads[group].find(item => item.label === label)?.url;
+---
+<header class="hero">
+  <h1>{copy.hero.title}</h1>
+  <p class="lead">{copy.hero.lead}</p>
+  <div class="actions"><a class="button button--primary hero-button" href="#download" data-template={copy.hero.ctaFor} data-windows={file('windows', 'Setup .exe')} data-macos={file('macos', '.dmg')} data-android={file('android', '.apk')} data-linux={file('linux', 'AppImage')}>{copy.hero.cta}</a><a href="#download">{copy.hero.other}</a></div>
+  <p class="version">{format(copy.hero.version, { version: release.version })}</p>
+  <Shot name="hero" locale={locale} alt={copy.hero.shotAlt} eager />
+</header>
+<script>
+  const button = document.querySelector<HTMLAnchorElement>('.hero-button');
+  if (button) {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const platform = nav.userAgentData?.platform || nav.userAgent;
+    const ua = nav.userAgent;
+    let os: 'windows' | 'macos' | 'android' | 'linux' | undefined;
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && nav.maxTouchPoints > 1)) os = undefined;
+    else if (/Android/i.test(platform + ' ' + ua)) os = 'android';
+    else if (/Windows/i.test(platform)) os = 'windows';
+    else if (/Mac/i.test(platform)) os = 'macos';
+    else if (/Linux/i.test(platform)) os = 'linux';
+    if (os && button.dataset[os]) {
+      button.href = button.dataset[os]!;
+      button.textContent = button.dataset.template!.replace('{os}', { windows: 'Windows', macos: 'macOS', android: 'Android', linux: 'Linux' }[os]);
+    }
+  }
+</script>
+<style>
+.hero h1 { max-width: 14ch; margin: 0 0 24px; }
+.lead { font-size: 20px; color: var(--fg-muted); margin: 0 0 24px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+.hero-button { min-width: 190px; }
+.version { color: var(--fg-muted); font-size: 15px; margin: 16px 0 40px; }
+@media (min-width: 1024px) { .hero :global(.screenshot) { width: calc(100% + clamp(40px, 6vw, 112px)); } .hero :global(img) { border-radius: 10px 0 0 10px; border-right: 0; } }
+@media (max-width: 600px) { .hero :global(img) { height: 260px; object-fit: cover; object-position: 65% center; } }
+</style>
