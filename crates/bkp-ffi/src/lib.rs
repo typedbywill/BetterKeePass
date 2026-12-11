@@ -617,6 +617,18 @@ pub fn fetch_sftp_host_key(host: String, port: u16) -> Result<String, BkpError> 
     Ok(bkp_storage::fetch_host_key(host.trim(), port)?)
 }
 
+/// Converte uma chave Base32 ou URI TOTP no campo protegido do KeePass.
+#[uniffi::export]
+pub fn totp_setup_field(input: String) -> Result<CustomFieldInputDto, BkpError> {
+    let input = Zeroizing::new(input);
+    let value = bkp_core::totp::normalize_totp_setup(&input)?;
+    Ok(CustomFieldInputDto {
+        name: keepass::db::fields::OTP.to_owned(),
+        value: value.expose_secret().to_owned(),
+        protected: true,
+    })
+}
+
 /// Gera uma senha aleatória usando o CSPRNG do sistema operacional.
 #[uniffi::export]
 pub fn generate_password(opts: PasswordOptionsDto) -> Result<String, BkpError> {

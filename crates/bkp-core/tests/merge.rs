@@ -130,3 +130,69 @@ fn move_propagates() {
     assert!(report.moved >= 1, "{report:?}");
     assert_eq!(a.entry_details(id, false).unwrap().summary.group_path, "Trabalho");
 }
+
+// ---------- Registro de dispositivos ----------
+
+#[test]
+fn vault_id_is_shared_by_copies_and_differs_between_vaults() {
+    let (a, b, _) = fork();
+    assert_eq!(a.vault_id(), b.vault_id());
+    assert_ne!(a.vault_id(), Vault::create(Some("Outro")).vault_id());
+}
+
+#[test]
+fn device_registry_is_united_and_survives_save() {
+    let (mut a, mut b, _) = fork();
+    a.register_device("aaaa-1", "Notebook", "linux", "0.1.1").unwrap();
+    b.register_device("bbbb-2", "Celular", "android", "0.1.1").unwrap();
+
+    a.merge(&b).unwrap();
+    b.merge(&a).unwrap();
+    for v in [&a, &b] {
+        let ids: Vec<_> = v.list_devices().into_iter().map(|d| d.id).collect();
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(ids.contains(&"aaaa-1".to_owned()) && ids.contains(&"bbbb-2".to_owned()));
+    }
+
+    let bytes = a.save_to_bytes(Some(pw()), None).unwrap();
+    let reopened = Vault::open_from_bytes(&bytes, Some(pw()), None).unwrap();
+    let phone = reopened.list_devices().into_iter().find(|d| d.id == "bbbb-2").unwrap();
+    assert_eq!((phone.name.as_str(), phone.platform.as_str()), ("Celular", "android"));
+}
+
+#[test]
+fn forgotten_device_does_not_come_back_on_merge() {
+    let (mut a, mut b, _) = fork();
+    b.register_device("bbbb-2", "Celular", "android", "0.1.1").unwrap();
+    a.merge(&b).unwrap();
+    assert_eq!(a.list_devices().len(), 1);
+
+    tick();
+    a.forget_device("bbbb-2").unwrap();
+    assert!(a.list_devices().is_empty());
+
+    // `b` ainda tem o registro antigo: o merge não pode ressuscitá-lo.
+    a.merge(&b).unwrap();
+    assert!(a.list_devices().is_empty());
+    // E a lápide chega a `b`.
+    b.merge(&a).unwrap();
+    assert!(b.list_devices().is_empty());
+}
+
+#[test]
+fn newer_device_record_wins() {
+    let (mut a, mut b, _) = fork();
+    a.register_device("aaaa-1", "Nome velho", "linux", "0.1.0").unwrap();
+    b.merge(&a).unwrap();
+    tick();
+    a.register_device("aaaa-1", "Nome novo", "linux", "0.1.1").unwrap();
+    b.merge(&a).unwrap();
+    assert_eq!(b.list_devices()[0].name, "Nome novo");
+}
+
+#[test]
+fn invalid_device_id_is_rejected() {
+    let mut v = Vault::create(None);
+    assert!(v.register_device("../x", "n", "linux", "1").is_err());
+    assert!(v.forget_device("", ).is_err());
+}

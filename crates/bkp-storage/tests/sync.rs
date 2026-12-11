@@ -3,7 +3,10 @@
 use std::{fs, path::PathBuf, thread::sleep, time::Duration};
 
 use bkp_core::{EntryPatch, NewEntry, Vault};
-use bkp_storage::{Credentials, LocalFile, Revision, Storage, SyncEngine, SyncStatus, WriteOutcome};
+use bkp_storage::{
+    Credentials, DeviceIdentity, LocalFile, Revision, Storage, StorageError, SyncEngine, SyncStatus,
+    WriteOutcome,
+};
 use secrecy::SecretString;
 
 fn creds() -> Credentials {
@@ -138,4 +141,95 @@ fn stale_write_is_rejected_and_backup_is_kept() {
         sleep(Duration::from_millis(5));
     }
     assert_eq!(fs::read_dir(bdir).unwrap().count(), 2, "rotação mantém só 2");
+}
+
+fn device(id: &str, name: &str) -> DeviceIdentity {
+    DeviceIdentity {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        platform: "linux".to_owned(),
+        app_version: "0.1.1".to_owned(),
+    }
+}
+
+#[test]
+fn other_vault_in_storage_is_refused_not_merged() {
+    let dir = tmpdir("mismatch");
+    let (path, _) = seed(&dir);
+    let (mut mine, mut eng) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
+    let mine_id = mine.vault_id();
+
+    // Outro cofre (mesma senha!) substitui o arquivo.
+    tick();
+    let mut stranger = Vault::create(Some("Outro"));
+    stranger.add_entry(None, new_entry("Intruso")).unwrap();
+    stranger.save(&path, creds().password, None).unwrap();
+
+    let err = eng.sync(&mut mine, &creds(), false).unwrap_err();
+    match err {
+        StorageError::VaultMismatch { expected, found } => {
+            assert_eq!(expected, mine_id);
+            assert_ne!(found, mine_id);
+        }
+        other => panic!("esperava VaultMismatch, veio {other:?}"),
+    }
+    // Nada do outro cofre entrou, e o erro aparece no estado.
+    assert_eq!(mine.search("Intruso").unwrap().len(), 0);
+    assert!(eng.state().last_error.is_some());
+}
+
+#[test]
+fn expect_vault_checks_the_opened_vault_against_the_profile() {
+    let dir = tmpdir("expect");
+    let (path, _) = seed(&dir);
+    let (vault, mut eng) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
+    eng.expect_vault(&vault, Some(&vault.vault_id())).unwrap();
+    eng.expect_vault(&vault, None).unwrap();
+    assert!(matches!(
+        eng.expect_vault(&vault, Some("00000000-0000-0000-0000-000000000000")),
+        Err(StorageError::VaultMismatch { .. })
+    ));
+}
+
+#[test]
+fn two_devices_converge_and_both_are_registered() {
+    let dir = tmpdir("devices");
+    let (path, _) = seed(&dir);
+    let (mut a, ea) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
+    let mut ea = ea.with_device(device("aaaa-1", "Notebook"));
+    let (mut b, eb) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
+    let mut eb = eb.with_device(device("bbbb-2", "Celular"));
+
+    a.add_entry(None, new_entry("Do notebook")).unwrap();
+    assert_eq!(ea.sync(&mut a, &creds(), true).unwrap().status, SyncStatus::Pushed);
+
+    b.add_entry(None, new_entry("Do celular")).unwrap();
+    eb.sync(&mut b, &creds(), true).unwrap();
+    // `a` puxa o que `b` gravou.
+    ea.sync(&mut a, &creds(), false).unwrap();
+
+    for v in [&a, &b] {
+        assert_eq!(v.search("Do notebook").unwrap().len(), 1);
+        assert_eq!(v.search("Do celular").unwrap().len(), 1);
+    }
+    let on_disk = Vault::open(&path, creds().password, None).unwrap();
+    let names: Vec<_> = on_disk.list_devices().into_iter().map(|d| d.name).collect();
+    assert!(names.contains(&"Notebook".to_owned()) && names.contains(&"Celular".to_owned()), "{names:?}");
+}
+
+#[test]
+fn up_to_date_cycle_does_not_rewrite_the_file() {
+    let dir = tmpdir("noop-device");
+    let (path, _) = seed(&dir);
+    let (mut v, eng) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
+    let mut eng = eng.with_device(device("aaaa-1", "Notebook"));
+    // O primeiro ciclo registra o dispositivo (heartbeat); o seguinte não pode gravar de novo.
+    assert_eq!(eng.sync(&mut v, &creds(), false).unwrap().status, SyncStatus::Pushed);
+    let before = fs::metadata(&path).unwrap().modified().unwrap();
+    let rev = eng.last_revision().cloned();
+    assert_eq!(eng.sync(&mut v, &creds(), false).unwrap().status, SyncStatus::UpToDate);
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
+    assert_eq!(eng.last_revision().cloned(), rev);
+    assert!(eng.state().last_success_at.is_some());
+    assert!(eng.state().last_error.is_none());
 }

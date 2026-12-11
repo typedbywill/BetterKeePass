@@ -16,7 +16,9 @@ pub mod testing;
 mod webdav;
 
 pub use cache::{CachedVault, OfflineCache};
-pub use engine::{Credentials, OpenSource, SyncEngine, SyncReport, SyncStatus};
+pub use engine::{
+    Credentials, DeviceIdentity, OpenSource, SyncEngine, SyncReport, SyncState, SyncStatus,
+};
 pub use error::{Result, StorageError};
 pub use local::LocalFile;
 #[cfg(feature = "sftp")]

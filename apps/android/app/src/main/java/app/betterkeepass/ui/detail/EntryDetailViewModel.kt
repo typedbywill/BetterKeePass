@@ -7,6 +7,8 @@ import app.betterkeepass.data.SettingsDataStore
 import app.betterkeepass.data.VaultRepository
 import app.betterkeepass.security.ClipboardHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,29 +50,37 @@ class EntryDetailViewModel @Inject constructor(
     val faviconsEnabled: StateFlow<Boolean> = settings.fetchFavicons
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    init {
-        load()
-    }
+    private var loadJob: Job? = null
+    private var totpJob: Job? = null
 
     fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             runCatching {
                 val details = repository.entryDetails(entryUuid)
                 val history = repository.history(entryUuid)
+                totpJob?.cancel()
                 _uiState.update {
-                    it.copy(details = details, history = history, error = null)
+                    it.copy(
+                        details = details,
+                        history = history,
+                        revealedFields = emptyMap(),
+                        otp = null,
+                        error = null,
+                    )
                 }
                 if (details.hasOtp) {
                     startTotpLoop()
                 }
             }.onFailure { e ->
+                if (e is CancellationException) throw e
                 _uiState.update { it.copy(error = e.localizedMessage) }
             }
         }
     }
 
     private fun startTotpLoop() {
-        viewModelScope.launch {
+        totpJob = viewModelScope.launch {
             while (isActive) {
                 runCatching { repository.totp(entryUuid) }
                     .onSuccess { otp -> _uiState.update { it.copy(otp = otp) } }

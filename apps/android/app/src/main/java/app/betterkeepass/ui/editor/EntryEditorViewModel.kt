@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.betterkeepass.data.VaultRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +17,10 @@ import uniffi.bkp_ffi.NewEntryDto
 import uniffi.bkp_ffi.PasswordOptionsDto
 import uniffi.bkp_ffi.generatePassphrase
 import uniffi.bkp_ffi.generatePassword
+import uniffi.bkp_ffi.totpSetupField
 import javax.inject.Inject
+
+internal const val OTP_FIELD = "otp"
 
 data class EditableCustomField(
     val name: String,
@@ -33,6 +37,11 @@ data class EntryEditorUiState(
     val url: String = "",
     val notes: String = "",
     val customFields: List<EditableCustomField> = emptyList(),
+    val hasTotp: Boolean = false,
+    val totpInput: String? = null,
+    val removeTotp: Boolean = false,
+    val invalidTotp: Boolean = false,
+    val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val savedDone: Boolean = false,
     val error: String? = null,
@@ -45,10 +54,12 @@ class EntryEditorViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val entryUuid: String? = savedStateHandle["uuid"]
+    private var createdEntryUuid: String? = null
 
     private val _uiState = MutableStateFlow(
         EntryEditorUiState(
             isEditing = entryUuid != null,
+            isLoading = entryUuid != null,
             groupPath = savedStateHandle.get<String>("group").orEmpty(),
         ),
     )
@@ -69,7 +80,7 @@ class EntryEditorViewModel @Inject constructor(
                 } else {
                     ""
                 }
-                val fields = details.customFields.map { cf ->
+                val fields = details.customFields.filterNot { it.name == OTP_FIELD }.map { cf ->
                     val valStr = if (cf.protected) {
                         runCatching { repository.revealField(uuid, cf.name) }.getOrNull().orEmpty()
                     } else {
@@ -86,8 +97,13 @@ class EntryEditorViewModel @Inject constructor(
                         url = details.summary.url,
                         notes = details.notes,
                         customFields = fields,
+                        hasTotp = details.hasOtp,
+                        isLoading = false,
                     )
                 }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                _uiState.update { it.copy(error = error.localizedMessage) }
             }
         }
     }
@@ -98,6 +114,27 @@ class EntryEditorViewModel @Inject constructor(
     fun updatePassword(v: String) = _uiState.update { it.copy(password = v) }
     fun updateUrl(v: String) = _uiState.update { it.copy(url = v) }
     fun updateNotes(v: String) = _uiState.update { it.copy(notes = v) }
+
+    fun updateTotpInput(input: String) = _uiState.update {
+        it.copy(totpInput = input, removeTotp = false, invalidTotp = false)
+    }
+
+    fun applyScannedTotp(input: String): Boolean {
+        val value = input.trim()
+        if (!value.startsWith("otpauth://totp/", ignoreCase = true) ||
+            runCatching { totpSetupField(value) }.isFailure
+        ) return false
+        updateTotpInput(value)
+        return true
+    }
+
+    fun removeTotp() = _uiState.update {
+        it.copy(totpInput = null, removeTotp = true, invalidTotp = false)
+    }
+
+    fun cancelTotpChange() = _uiState.update {
+        it.copy(totpInput = null, removeTotp = false, invalidTotp = false)
+    }
 
     fun generateRandomPassword() {
         runCatching {
@@ -145,17 +182,27 @@ class EntryEditorViewModel @Inject constructor(
 
     fun save() {
         val state = _uiState.value
-        if (state.title.isBlank()) return
+        if (state.title.isBlank() || state.isLoading || state.isSaving || state.savedDone) return
+        if (state.customFields.any { it.name.trim() == OTP_FIELD }) return
 
+        val totpField = state.totpInput?.let { input ->
+            runCatching { totpSetupField(input) }.getOrElse {
+                _uiState.update { it.copy(invalidTotp = true) }
+                return
+            }
+        }
+
+        _uiState.update { it.copy(isSaving = true, error = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true, error = null) }
             runCatching {
                 val customInputs = state.customFields
                     .filter { it.name.isNotBlank() }
-                    .map { CustomFieldInputDto(it.name.trim(), it.value, it.protected) }
+                    .map { CustomFieldInputDto(it.name.trim(), it.value, it.protected) } +
+                    listOfNotNull(totpField)
 
-                if (entryUuid == null) {
-                    repository.addEntry(
+                val targetUuid = entryUuid ?: createdEntryUuid
+                if (targetUuid == null) {
+                    createdEntryUuid = repository.addEntry(
                         NewEntryDto(
                             groupPath = state.groupPath.ifBlank { null },
                             title = state.title.trim(),
@@ -169,7 +216,7 @@ class EntryEditorViewModel @Inject constructor(
                     )
                 } else {
                     repository.updateEntry(
-                        entryUuid,
+                        targetUuid,
                         EntryPatchDto(
                             title = state.title.trim(),
                             username = state.username,
@@ -178,14 +225,22 @@ class EntryEditorViewModel @Inject constructor(
                             notes = state.notes,
                             tags = null,
                             customFields = customInputs,
-                            removeCustomFields = emptyList(),
+                            removeCustomFields = if (state.removeTotp) listOf(OTP_FIELD) else emptyList(),
                         )
                     )
                 }
 
+                _uiState.update {
+                    it.copy(
+                        hasTotp = totpField != null || (state.hasTotp && !state.removeTotp),
+                        totpInput = null,
+                        removeTotp = false,
+                    )
+                }
                 repository.saveVault()
                 _uiState.update { it.copy(savedDone = true, isSaving = false) }
             }.onFailure { e ->
+                if (e is CancellationException) throw e
                 _uiState.update { it.copy(error = e.localizedMessage, isSaving = false) }
             }
         }

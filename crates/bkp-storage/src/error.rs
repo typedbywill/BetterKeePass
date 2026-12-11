@@ -54,6 +54,15 @@ pub enum StorageError {
         found: String,
     },
 
+    /// O arquivo do armazenamento (ou uma cópia conflitante) é de outro cofre: não foi mesclado.
+    #[error("este arquivo é outro cofre (esperado {expected}, encontrado {found}); nada foi mesclado")]
+    VaultMismatch {
+        /// Identificador do cofre aberto neste dispositivo.
+        expected: String,
+        /// Identificador do cofre encontrado no armazenamento.
+        found: String,
+    },
+
     /// Configuração inválida (URL malformada, `http://` sem permissão etc.).
     #[error("configuração inválida: {0}")]
     InvalidConfig(String),

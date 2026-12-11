@@ -2,6 +2,7 @@
 //! TOTP, histórico, merge/sync, análise de saúde e importação/exportação.
 
 pub mod config;
+pub mod devices;
 pub mod eff_wordlist;
 pub mod error;
 pub mod generator;
@@ -17,6 +18,7 @@ pub use config::{
     AppConfig, BrowserIntegrationConfig, ClipboardConfig, SecretServiceConfig, SecurityConfig,
     SshAgentConfig, UiConfig,
 };
+pub use devices::DeviceInfo;
 pub use error::{CoreError, Result};
 pub use generator::{PasswordOptions, generate_passphrase, generate_password};
 pub use health::{

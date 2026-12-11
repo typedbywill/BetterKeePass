@@ -34,6 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.betterkeepass.R
 import app.betterkeepass.ui.common.FlagSecureEffect
@@ -52,6 +54,8 @@ fun EntryDetailScreen(
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val faviconsEnabled by viewModel.faviconsEnabled.collectAsStateWithLifecycle()
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.load() }
 
     LaunchedEffect(uiState.isDeleted) {
         if (uiState.isDeleted) onBack()

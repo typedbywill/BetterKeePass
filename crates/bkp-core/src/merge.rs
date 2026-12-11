@@ -52,6 +52,7 @@ impl Vault {
             return Ok(self.merge_unrelated(other));
         }
         let log = self.db.merge(&other.db)?;
+        self.merge_device_registry(other);
 
         let mut report = MergeReport::default();
         for event in &log.events {

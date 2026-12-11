@@ -58,6 +58,19 @@
     <string name="editor_field_value">Value</string>
     <string name="editor_field_protected">Protected</string>
     <string name="editor_save">Save</string>
+    <string name="editor_totp_input">Base32 key or otpauth:// link</string>
+    <string name="editor_totp_invalid">Enter a valid Base32 key or otpauth://totp link.</string>
+    <string name="editor_totp_configured">TOTP configured</string>
+    <string name="editor_totp_remove_pending">TOTP will be removed when you save the entry.</string>
+    <string name="editor_totp_remove">Remove TOTP</string>
+    <string name="editor_totp_scan">Scan QR code</string>
+    <string name="editor_totp_manual">Enter manually</string>
+    <string name="editor_totp_cancel">Cancel TOTP change</string>
+    <string name="editor_totp_camera_permission">Allow camera access to scan the QR code or enter the key manually.</string>
+    <string name="editor_totp_camera_error">Could not open the camera.</string>
+    <string name="editor_totp_invalid_qr">This QR code does not contain a valid TOTP setup.</string>
+    <string name="editor_totp_scan_retry">Try again</string>
+    <string name="editor_totp_reserved">Use the TOTP Code section to configure this field.</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_biometric">Biometric unlock</string>

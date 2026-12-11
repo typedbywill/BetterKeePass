@@ -41,6 +41,9 @@ pub enum BkpError {
     /// A chave do servidor SSH mudou (possível ataque); a conexão foi recusada.
     #[error("a chave do servidor mudou (esperada {expected}, recebida {found})")]
     HostKeyChanged { expected: String, found: String },
+    /// O arquivo no servidor é de outro cofre; nada foi mesclado.
+    #[error("este arquivo é outro cofre (esperado {expected}, encontrado {found})")]
+    VaultMismatch { expected: String, found: String },
 }
 
 impl From<bkp_storage::StorageError> for BkpError {
@@ -58,6 +61,7 @@ impl From<bkp_storage::StorageError> for BkpError {
             E::Unavailable(msg) => Self::Network { msg },
             E::HostKeyUnknown { fingerprint } => Self::HostKeyUnknown { fingerprint },
             E::HostKeyChanged { expected, found } => Self::HostKeyChanged { expected, found },
+            E::VaultMismatch { expected, found } => Self::VaultMismatch { expected, found },
         }
     }
 }

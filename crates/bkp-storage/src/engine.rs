@@ -14,6 +14,39 @@ use crate::{OfflineCache, Result, Revision, Storage, StorageError, WriteOutcome}
 /// Tentativas máximas quando o remoto muda no meio do ciclo.
 const MAX_ATTEMPTS: usize = 5;
 
+/// Intervalo máximo sem atualizar o registro deste dispositivo no cofre (heartbeat).
+const HEARTBEAT_SECS: i64 = 12 * 60 * 60;
+
+fn now_secs() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// Como este dispositivo aparece no registro de dispositivos do cofre.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceIdentity {
+    /// Identificador estável da instalação (UUID).
+    pub id: String,
+    /// Nome exibido.
+    pub name: String,
+    /// `linux`, `windows`, `macos`, `android`, `cli`…
+    pub platform: String,
+    /// Versão do app.
+    pub app_version: String,
+}
+
+/// Situação do sync, para indicadores na interface.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncState {
+    /// Último ciclo que falou com o armazenamento com sucesso (Unix, segundos).
+    pub last_success_at: Option<i64>,
+    /// Há alterações offline esperando para serem enviadas.
+    pub pending: bool,
+    /// Mensagem do último ciclo que falhou (limpa quando um ciclo seguinte tem sucesso).
+    pub last_error: Option<String>,
+    /// Resultado do último ciclo.
+    pub last_status: Option<SyncStatus>,
+}
+
 /// Chave composta do cofre, necessária para abrir o remoto e regravar.
 #[derive(Clone, Default)]
 pub struct Credentials {
@@ -65,6 +98,10 @@ pub struct SyncEngine<S: Storage> {
     cache: Option<OfflineCache>,
     /// Há alterações locais (feitas offline) que ainda precisam ir para o armazenamento.
     pending_dirty: bool,
+    /// Identificador do cofre que este motor sincroniza; arquivos de outro cofre são recusados.
+    vault_id: Option<String>,
+    device: Option<DeviceIdentity>,
+    state: SyncState,
 }
 
 impl<S: Storage> SyncEngine<S> {
@@ -77,7 +114,57 @@ impl<S: Storage> SyncEngine<S> {
             backups_to_keep: 10,
             cache: None,
             pending_dirty: false,
+            vault_id: None,
+            device: None,
+            state: SyncState::default(),
         }
+    }
+
+    /// Registra este dispositivo no cofre a cada gravação (e a cada 12 h, mesmo sem alterações).
+    #[must_use]
+    pub fn with_device(mut self, device: DeviceIdentity) -> Self {
+        self.device = Some(device);
+        self
+    }
+
+    /// Identificador do cofre sincronizado (aprendido ao abrir ou no primeiro ciclo).
+    pub fn vault_id(&self) -> Option<&str> {
+        self.vault_id.as_deref()
+    }
+
+    /// Situação atual do sync.
+    pub fn state(&self) -> SyncState {
+        SyncState { pending: self.pending_dirty, ..self.state.clone() }
+    }
+
+    /// Confere se o cofre aberto é o esperado (id guardado no perfil) e passa a exigi-lo nos
+    /// ciclos seguintes. Com `expected = None` (perfil antigo), só aprende o id do cofre aberto.
+    pub fn expect_vault(&mut self, vault: &Vault, expected: Option<&str>) -> Result<()> {
+        let found = vault.vault_id();
+        if let Some(expected) = expected
+            && expected != found
+        {
+            return Err(StorageError::VaultMismatch { expected: expected.to_owned(), found });
+        }
+        self.vault_id = Some(found);
+        Ok(())
+    }
+
+    fn check_vault(&self, other: &Vault) -> Result<()> {
+        match &self.vault_id {
+            Some(expected) if *expected != other.vault_id() => Err(StorageError::VaultMismatch {
+                expected: expected.clone(),
+                found: other.vault_id(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// `true` se o registro deste dispositivo no cofre está ausente ou velho.
+    fn heartbeat_due(&self, vault: &Vault) -> bool {
+        self.device.as_ref().is_some_and(|d| {
+            vault.device_last_sync(&d.id).is_none_or(|t| now_secs() - t >= HEARTBEAT_SECS)
+        })
     }
 
     /// Mantém uma cópia local para abrir e editar offline.
@@ -129,7 +216,9 @@ impl<S: Storage> SyncEngine<S> {
     pub fn open(storage: S, creds: &Credentials) -> Result<(Vault, Self)> {
         let (bytes, rev) = storage.read()?;
         let vault = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
-        Ok((vault, Self::new(storage, Some(rev))))
+        let mut engine = Self::new(storage, Some(rev));
+        engine.vault_id = Some(vault.vault_id());
+        Ok((vault, engine))
     }
 
     /// Como [`open`](Self::open), mas com cache offline: se o armazenamento estiver indisponível,
@@ -157,6 +246,7 @@ impl<S: Storage> SyncEngine<S> {
                 }
                 let mut engine = Self::new(storage, Some(rev)).with_cache(cache);
                 engine.pending_dirty = pending;
+                engine.vault_id = Some(vault.vault_id());
                 Ok((vault, engine, OpenSource::Remote))
             }
             Err(e) if e.is_unavailable() => {
@@ -164,6 +254,7 @@ impl<S: Storage> SyncEngine<S> {
                 let vault = open(&c.bytes)?;
                 let mut engine = Self::new(storage, c.last_rev).with_cache(cache);
                 engine.pending_dirty = c.dirty;
+                engine.vault_id = Some(vault.vault_id());
                 Ok((vault, engine, OpenSource::Cache))
             }
             Err(e) => Err(e),
@@ -173,6 +264,21 @@ impl<S: Storage> SyncEngine<S> {
     /// Executa um ciclo. `dirty` indica que o cofre local tem alterações ainda não gravadas no remoto.
     pub fn sync(&mut self, vault: &mut Vault, creds: &Credentials, dirty: bool) -> Result<SyncReport> {
         let dirty = dirty || self.pending_dirty;
+        let result = self.sync_inner_tracked(vault, creds, dirty);
+        match &result {
+            Ok(r) => {
+                self.state.last_status = Some(r.status);
+                self.state.last_error = None;
+                if r.status != SyncStatus::Offline {
+                    self.state.last_success_at = Some(now_secs());
+                }
+            }
+            Err(e) => self.state.last_error = Some(e.to_string()),
+        }
+        result
+    }
+
+    fn sync_inner_tracked(&mut self, vault: &mut Vault, creds: &Credentials, dirty: bool) -> Result<SyncReport> {
         match self.sync_inner(vault, creds, dirty) {
             Ok((report, remote_bytes)) => {
                 if let Some(cache) = &self.cache {
@@ -212,12 +318,17 @@ impl<S: Storage> SyncEngine<S> {
         let mut total = MergeReport::default();
         let mut siblings_merged = 0usize;
         let mut dirty = dirty;
+        if self.vault_id.is_none() {
+            self.vault_id = Some(vault.vault_id());
+        }
+        self.check_vault(vault)?;
 
         for _ in 0..MAX_ATTEMPTS {
             let current = self.storage.revision()?;
             let siblings = self.storage.list_conflict_siblings()?;
+            let heartbeat = self.heartbeat_due(vault);
 
-            if !dirty && siblings.is_empty() && current.is_some() && current == self.last_rev {
+            if !dirty && !heartbeat && siblings.is_empty() && current.is_some() && current == self.last_rev {
                 return Ok((
                     SyncReport {
                         merge: total,
@@ -233,6 +344,7 @@ impl<S: Storage> SyncEngine<S> {
             if current.is_some() {
                 let (bytes, rev) = self.storage.read()?;
                 let remote = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
+                self.check_vault(&remote)?;
                 accumulate(&mut total, &vault.merge(&remote)?);
                 read_rev = Some(rev);
                 remote_bytes = Some(bytes);
@@ -242,17 +354,21 @@ impl<S: Storage> SyncEngine<S> {
             for sib in &siblings {
                 let bytes = self.storage.read_sibling(sib)?;
                 let other = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
+                self.check_vault(&other)?;
                 accumulate(&mut total, &vault.merge(&other)?);
                 absorbed.push(sib.clone());
             }
 
-            let must_write = dirty || !absorbed.is_empty() || read_rev.is_none();
+            let must_write = dirty || heartbeat || !absorbed.is_empty() || read_rev.is_none();
             if !must_write {
                 self.last_rev = read_rev;
                 let status = if total.changed() { SyncStatus::Pulled } else { SyncStatus::UpToDate };
                 return Ok((SyncReport { merge: total, status, siblings_merged }, remote_bytes));
             }
 
+            if let Some(d) = &self.device {
+                vault.register_device(&d.id, &d.name, &d.platform, &d.app_version)?;
+            }
             let out = vault.save_to_bytes(creds.password.clone(), creds.keyfile.as_deref())?;
             if let Some(old) = &remote_bytes {
                 self.backup(old);

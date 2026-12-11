@@ -3,7 +3,7 @@ use std::path::Path;
 use bkp_ffi::{
     BkpError, CustomFieldInputDto, EntryPatchDto, NewEntryDto, PasskeyAlgorithmDto,
     PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle, WebDavProfileDto,
-    generate_passphrase, generate_password, test_webdav_connection,
+    generate_passphrase, generate_password, test_webdav_connection, totp_setup_field,
 };
 use bkp_storage::testing::{MockWebDav, PASS, USER};
 use std::sync::atomic::Ordering;
@@ -149,6 +149,69 @@ fn crud_autofill_passkey_and_generators() {
     let tree = reopened.group_tree().unwrap();
     assert!(tree.children.iter().any(|g| g.name == "Redes"));
     assert!(tree.children.iter().any(|g| g.name == "Passkeys"));
+}
+
+#[test]
+fn configure_replace_and_remove_totp() {
+    let password = Some("master-123".to_owned());
+    let handle = VaultHandle::create(None, password.clone(), None).unwrap();
+    assert!(totp_setup_field("otpauth://hotp/Example?secret=JBSWY3DPEHPK3PXP".to_owned()).is_err());
+
+    let uuid = handle
+        .add_entry(NewEntryDto {
+            group_path: None,
+            title: "Example".to_owned(),
+            username: None,
+            password: None,
+            url: None,
+            notes: None,
+            tags: vec![],
+            custom_fields: vec![totp_setup_field("jbsw y3dp ehpk 3pxp".to_owned()).unwrap()],
+        })
+        .unwrap();
+
+    let handle = VaultHandle::open(handle.save().unwrap(), password, None).unwrap();
+    let details = handle.entry_details(uuid.clone()).unwrap();
+    assert!(details.has_otp);
+    let field = details
+        .custom_fields
+        .iter()
+        .find(|field| field.name == "otp")
+        .unwrap();
+    assert!(field.protected && field.value.is_none());
+    assert_eq!(handle.totp(uuid.clone()).unwrap().code.len(), 6);
+
+    let patch = |custom_fields, remove_custom_fields| EntryPatchDto {
+        title: Some("Updated example".to_owned()),
+        username: None,
+        password: None,
+        url: None,
+        notes: None,
+        tags: None,
+        custom_fields,
+        remove_custom_fields,
+    };
+    handle
+        .update_entry(uuid.clone(), patch(vec![], vec![]))
+        .unwrap();
+    assert!(handle.entry_details(uuid.clone()).unwrap().has_otp);
+
+    let replacement = totp_setup_field(
+        "otpauth://totp/Example?secret=GEZDGNBVGY3TQOJQ&digits=8&period=45".to_owned(),
+    )
+    .unwrap();
+    handle
+        .update_entry(uuid.clone(), patch(vec![replacement], vec![]))
+        .unwrap();
+    let code = handle.totp(uuid.clone()).unwrap();
+    assert_eq!(code.code.len(), 8);
+    assert_eq!(code.period_secs, 45);
+
+    handle
+        .update_entry(uuid.clone(), patch(vec![], vec!["otp".to_owned()]))
+        .unwrap();
+    assert!(!handle.entry_details(uuid.clone()).unwrap().has_otp);
+    assert!(handle.totp(uuid).is_err());
 }
 
 /// Caminho usado pelo Android ao salvar: o arquivo mudou por fora, então mescla antes de gravar.
