@@ -922,12 +922,17 @@ fn copy_entry_field(state: State<'_, AppState>, uuid: String, field: String) -> 
         .clear_after_seconds;
     let secret = with_vault_mut(&state, |u| match field.as_str() {
         "password" => u.vault.entry_secret(parsed).map_err(|e| e.to_string()),
-        "username" => {
+        "username" | "url" => {
             let details = u
                 .vault
                 .entry_details(parsed, false)
                 .map_err(|e| e.to_string())?;
-            Ok(SecretString::from(details.summary.username))
+            let value = if field == "username" {
+                details.summary.username
+            } else {
+                details.summary.url
+            };
+            Ok(SecretString::from(value))
         }
         "totp" => {
             let otp = u.vault.totp_now(parsed).map_err(|e| e.to_string())?;

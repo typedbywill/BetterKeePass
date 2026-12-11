@@ -724,20 +724,20 @@ export const api = {
       found.attachments = found.attachments.filter((a) => a !== name);
     }
   },
-  async copySecret(uuid: string, field: 'password' | 'username' | 'totp'): Promise<void> {
+  async copySecret(uuid: string, field: 'password' | 'username' | 'totp' | 'url'): Promise<void> {
     if (hasTauri()) {
       await invoke('copy_entry_field', { uuid, field });
       return;
     }
     const found = mockEntries.find((e) => e.summary.uuid === uuid);
     if (!found || typeof navigator === 'undefined' || !navigator.clipboard) return;
-    const text =
-      field === 'password'
-        ? found._secret
-        : field === 'username'
-          ? found.summary.username
-          : '482910';
-    await navigator.clipboard.writeText(text).catch(() => {});
+    const values = {
+      password: found._secret,
+      username: found.summary.username,
+      totp: '482910',
+      url: found.summary.url,
+    };
+    await navigator.clipboard.writeText(values[field]).catch(() => {});
   },
   async getTotp(uuid: string): Promise<OtpCode> {
     if (hasTauri()) {

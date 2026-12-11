@@ -305,9 +305,7 @@ export function App() {
 
   const copySelectedUrl = useCallback(async () => {
     if (!selectedEntry?.url) return;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(selectedEntry.url);
-    }
+    await api.copySecret(selectedEntry.uuid, 'url');
     pushToast({
       kind: 'clipboard',
       title: t.copiedUrlToast,

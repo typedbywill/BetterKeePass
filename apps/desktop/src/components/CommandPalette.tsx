@@ -279,28 +279,17 @@ export function CommandPalette({
     entry: EntrySummary,
     field: 'password' | 'username' | 'totp' | 'url',
   ) {
-    if (field === 'url') {
-      if (!entry.url) return;
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(entry.url);
-      }
-      pushToast({
-        kind: 'clipboard',
-        title: `${entry.title} · ${t.copiedUrlToast}`,
-        clearAfterSeconds: clipboardClearSeconds,
-      });
-      return;
-    }
+    if (field === 'url' && !entry.url) return;
     await api.copySecret(entry.uuid, field);
+    const titles = {
+      password: t.copiedPasswordToast,
+      username: t.copiedUsernameToast,
+      totp: t.copiedTotpToast,
+      url: t.copiedUrlToast,
+    };
     pushToast({
       kind: 'clipboard',
-      title: `${entry.title} · ${
-        field === 'password'
-          ? t.copiedPasswordToast
-          : field === 'username'
-            ? t.copiedUsernameToast
-            : t.copiedTotpToast
-      }`,
+      title: `${entry.title} · ${titles[field]}`,
       clearAfterSeconds: clipboardClearSeconds,
     });
   }

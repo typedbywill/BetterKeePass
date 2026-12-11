@@ -22,7 +22,7 @@ authors = ["BetterKeePass Contributors"]
 
 [workspace.dependencies]
 anyhow = "1"
-arboard = "3"
+arboard = { version = "3", features = ["wayland-data-control"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 ciborium = "0.2"
