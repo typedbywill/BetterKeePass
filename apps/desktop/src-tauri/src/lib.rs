@@ -30,6 +30,7 @@ use tauri::{Emitter, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+mod devices;
 mod ipc;
 mod remote;
 
@@ -110,7 +111,7 @@ impl UnlockedVault {
 /// Motor para um arquivo local. `last_rev` é a revisão lida ANTES de abrir o cofre.
 fn local_engine(path: &Path, last_rev: Option<Revision>) -> Engine {
     let storage: Box<dyn Storage> = Box::new(LocalFile::new(path));
-    with_backups(SyncEngine::new(storage, last_rev), path)
+    with_backups(SyncEngine::new(storage, last_rev), path).with_device(devices::identity())
 }
 
 fn with_backups(engine: Engine, path: &Path) -> Engine {
@@ -1591,6 +1592,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             sync_now,
+            devices::get_sync_overview,
+            devices::set_device_name,
+            devices::forget_device,
+            remote::reset_remote_vault_id,
             remote::list_remote_profiles,
             remote::save_remote_profile,
             remote::delete_remote_profile,

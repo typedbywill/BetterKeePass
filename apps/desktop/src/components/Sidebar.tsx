@@ -22,6 +22,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { BrandIcon } from './BrandIcon';
+import { useSyncOverview } from './SyncPanel';
+import { relativeTime } from '../lib/relativeTime';
 import type { Translations } from '../i18n/pt-BR';
 import { cn } from '../lib/cn';
 import { getKeepassIcon } from '../lib/keepassIcons';
@@ -435,6 +437,26 @@ export function Sidebar({
     setUnlocked,
     pushToast,
   } = useUiStore();
+  const syncOverview = useSyncOverview();
+
+  // Resumo de uma linha do estado do sync (só aparece com a barra expandida).
+  const syncBadge = (() => {
+    const o = syncOverview.data;
+    if (!o) return null;
+    if (o.lastError) return { text: t.syncBadgeError, title: o.lastError, tone: 'bad' as const };
+    if (o.lastStatus === 'offline') {
+      return {
+        text: o.pending ? t.syncBadgePending : t.syncBadgeOffline,
+        title: t.syncStateOffline,
+        tone: 'warn' as const,
+      };
+    }
+    if (o.lastSuccessAt) {
+      const text = t.syncBadgeUpToDate.replace('{time}', relativeTime(o.lastSuccessAt, t.syncLocale));
+      return { text, title: text, tone: 'ok' as const };
+    }
+    return { text: t.syncBadgeNever, title: t.syncBadgeNever, tone: 'ok' as const };
+  })();
 
   async function handleCreateRootGroup(name: string) {
     setCreatingRootGroup(false);
@@ -642,6 +664,18 @@ export function Sidebar({
           label={t.syncNow}
           onClick={() => void handleSyncNow()}
         />
+        {!sidebarCollapsed && syncBadge && (
+          <p
+            role="status"
+            title={syncBadge.title}
+            className={cn(
+              'px-2.5 -mt-0.5 pb-1 text-[11px] leading-tight truncate',
+              syncBadge.tone === 'bad' ? 'text-danger' : syncBadge.tone === 'warn' ? 'text-warning' : 'text-fg-subtle',
+            )}
+          >
+            {syncBadge.text}
+          </p>
+        )}
         <div className={cn('flex gap-1', sidebarCollapsed ? 'flex-col' : 'items-center')}>
           <div className="flex-1">
             <NavRow

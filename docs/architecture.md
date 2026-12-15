@@ -53,6 +53,14 @@ Um único motor em Rust (`bkp-storage`) é usado pelo desktop (Tauri), pelo Andr
 - **Credenciais do servidor**: desktop no cofre de segredos do SO (`keyring`); Android cifradas com chave AES-GCM do Keystore (`ServerSecretCipher`). Nunca ficam na configuração em texto claro.
 - **CLI**: `bkp sync <cofre>` absorve conflitos locais; `bkp sync <cofre> --url <https://…/Cofre.kdbx> --username <u>` mescla com o servidor (senha em `BKP_WEBDAV_PASSWORD` ou prompt); `--sftp sftp://usuario@host[:porta]/caminho/Cofre.kdbx` faz o mesmo por SFTP (`--identity` para chave, `--host-key SHA256:…` para fixar a chave do servidor; sem ele, pergunta na primeira vez).
 
+### Sync controlado (mesmo arquivo, dispositivos visíveis)
+
+O `.kdbx` no armazenamento do usuário continua sendo a fonte da verdade; não há servidor do BetterKeePass.
+
+- **Identidade do cofre**: `Vault::vault_id()` é o UUID do grupo raiz, igual em todas as cópias do mesmo cofre. O perfil remoto guarda o id na primeira abertura (`RemoteProfile.vault_id`) e `SyncEngine::expect_vault` o confere; se o remoto ou uma cópia conflitante for de outro cofre, o ciclo falha com `StorageError::VaultMismatch` (FFI: `BkpError.VaultMismatch`) em vez de mesclar. `reset_remote_vault_id` (desktop) aceita um cofre diferente de propósito.
+- **Registro de dispositivos** (`bkp-core::devices`): cada instalação grava `BetterKeePass.Device.<id>` em `Meta.CustomData` (nome, plataforma, versão, último sync). O crate `keepass` não mescla o `CustomData` do `Meta`, então `Vault::merge` une essas chaves por `last_modification_time`; "esquecer" grava uma lápide. Esquecer só tira da lista: para cortar o acesso, troque a senha mestra. O motor registra o dispositivo quando já vai gravar e a cada 12 h (heartbeat); um ciclo `UpToDate` não grava.
+- **Estado** (`SyncEngine::state()` → `SyncState`): último sucesso, pendência offline, último erro e status. Desktop: comando `get_sync_overview`, indicador na barra lateral e aba "Sincronização e dispositivos" em Configurações. FFI: `configure_sync`, `vault_id`, `sync_state`, `list_devices`, `register_device`, `forget_device`.
+
 SFTP está disponível no desktop (perfil + confiança na chave do servidor + senha ou arquivo de chave, segredo no keyring), no Android (`VaultHandle.openSftp`; senha e chave privada cifradas pelo Keystore) e na CLI.
 
-Pendente: polling em segundo plano no Android e criação de cofre direto no servidor (ver `roadmap.md`).
+Pendente: UI de dispositivos/estado no Android, polling em segundo plano no Android (WorkManager + `refresh_cache_raw`), pareamento por QR/código e criação de cofre direto no servidor (ver `roadmap.md`).

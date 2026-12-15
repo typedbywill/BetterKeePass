@@ -26,6 +26,29 @@ export interface SyncReport {
   siblingsMerged: number;
 }
 
+export interface SyncDevice {
+  id: string;
+  name: string;
+  platform: string;
+  appVersion: string;
+  /** Segundos desde a época Unix. */
+  lastSyncAt: number;
+  thisDevice: boolean;
+}
+
+export interface SyncOverview {
+  vaultId: string;
+  /** O cofre vem de um servidor (WebDAV/SFTP) e não de um arquivo local. */
+  remote: boolean;
+  thisDeviceId: string;
+  thisDeviceName: string;
+  lastSuccessAt: number | null;
+  pending: boolean;
+  lastError: string | null;
+  lastStatus: SyncReport['status'] | null;
+  devices: SyncDevice[];
+}
+
 export function syncReportChanged(r: SyncReport): boolean {
   return r.added + r.updated + r.deleted + r.moved + r.siblingsMerged > 0;
 }
@@ -541,6 +564,35 @@ export const api = {
       return invoke<SyncReport>('sync_now');
     }
     return { status: 'upToDate', added: 0, updated: 0, deleted: 0, moved: 0, siblingsMerged: 0 };
+  },
+  async getSyncOverview(): Promise<SyncOverview> {
+    if (hasTauri()) {
+      return invoke<SyncOverview>('get_sync_overview');
+    }
+    const now = Math.floor(Date.now() / 1000);
+    return {
+      vaultId: 'demo',
+      remote: false,
+      thisDeviceId: 'demo-this',
+      thisDeviceName: 'Demo',
+      lastSuccessAt: now,
+      pending: false,
+      lastError: null,
+      lastStatus: 'upToDate',
+      devices: [
+        { id: 'demo-this', name: 'Demo', platform: 'linux', appVersion: '0.1.1', lastSyncAt: now, thisDevice: true },
+      ],
+    };
+  },
+  async setDeviceName(name: string): Promise<void> {
+    if (hasTauri()) {
+      await invoke('set_device_name', { name });
+    }
+  },
+  async forgetDevice(deviceId: string): Promise<void> {
+    if (hasTauri()) {
+      await invoke('forget_device', { deviceId });
+    }
   },
   async onVaultSynced(callback: (report: SyncReport) => void): Promise<() => void> {
     if (hasTauri()) {

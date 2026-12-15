@@ -581,4 +581,41 @@ describe('BetterKeePass Desktop UI', () => {
 
     copySpy.mockRestore();
   });
+
+  it('shows sync status, vault id and the devices using the vault in Settings', async () => {
+    const overview = {
+      vaultId: '11111111-2222-3333-4444-555555555555',
+      remote: true,
+      thisDeviceId: 'me',
+      thisDeviceName: 'Notebook',
+      lastSuccessAt: Math.floor(Date.now() / 1000) - 120,
+      pending: false,
+      lastError: null,
+      lastStatus: 'pushed' as const,
+      devices: [
+        { id: 'me', name: 'Notebook', platform: 'linux', appVersion: '0.1.1', lastSyncAt: Math.floor(Date.now() / 1000), thisDevice: true },
+        { id: 'old', name: 'Celular antigo', platform: 'android', appVersion: '0.1.0', lastSyncAt: Math.floor(Date.now() / 1000) - 30 * 86400, thisDevice: false },
+      ],
+    };
+    vi.spyOn(api, 'getSyncOverview').mockResolvedValue(overview);
+    const forget = vi.spyOn(api, 'forgetDevice').mockResolvedValue();
+    renderApp();
+    await unlockDemoVault();
+
+    // O indicador da barra lateral já mostra o estado.
+    expect(await screen.findByText(/Em dia · /)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Configurações/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Sincronização e dispositivos/i }));
+
+    expect(await screen.findByText(overview.vaultId)).toBeInTheDocument();
+    expect(screen.getByText('Celular antigo')).toBeInTheDocument();
+    expect(screen.getByText(/Sem sincronizar há mais de 7 dias/i)).toBeInTheDocument();
+
+    // Só dispositivos de outros aparelhos podem ser esquecidos.
+    const forgetButtons = screen.getAllByRole('button', { name: /^Esquecer$/i });
+    expect(forgetButtons).toHaveLength(1);
+    fireEvent.click(forgetButtons[0]);
+    await waitFor(() => expect(forget).toHaveBeenCalledWith('old'));
+  });
 });

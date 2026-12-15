@@ -91,17 +91,21 @@ export function App() {
     };
     void api
       .onVaultSynced(() => {
-        for (const key of ['entries', 'group-tree', 'entry-details', 'entry-history', 'health-report']) {
+        for (const key of ['entries', 'group-tree', 'entry-details', 'entry-history', 'health-report', 'sync-overview']) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
         pushToast({ kind: 'info', title: t.syncMergedToast });
       })
       .then(keep);
     void api
-      .onVaultOffline(() => pushToast({ kind: 'warning', title: t.syncOfflineToast }))
+      .onVaultOffline(() => {
+        void queryClient.invalidateQueries({ queryKey: ['sync-overview'] });
+        pushToast({ kind: 'warning', title: t.syncOfflineToast });
+      })
       .then(keep);
     void api
       .onVaultSyncError((message) => {
+        void queryClient.invalidateQueries({ queryKey: ['sync-overview'] });
         pushToast({ kind: 'warning', title: t.syncErrorToast, description: message });
       })
       .then(keep);

@@ -123,8 +123,13 @@ impl<S: Storage> SyncEngine<S> {
     /// Registra este dispositivo no cofre a cada gravação (e a cada 12 h, mesmo sem alterações).
     #[must_use]
     pub fn with_device(mut self, device: DeviceIdentity) -> Self {
-        self.device = Some(device);
+        self.set_device(device);
         self
+    }
+
+    /// Como [`with_device`](Self::with_device), para um motor já em uso.
+    pub fn set_device(&mut self, device: DeviceIdentity) {
+        self.device = Some(device);
     }
 
     /// Identificador do cofre sincronizado (aprendido ao abrir ou no primeiro ciclo).

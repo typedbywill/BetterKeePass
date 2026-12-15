@@ -528,3 +528,67 @@ impl From<bkp_storage::SyncReport> for SyncReportDto {
         }
     }
 }
+
+/// Como este dispositivo se apresenta no registro de dispositivos do cofre.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeviceIdentityDto {
+    /// UUID estável da instalação.
+    pub id: String,
+    /// Nome exibido (ex.: "Pixel do William").
+    pub name: String,
+    /// `android`, `linux`…
+    pub platform: String,
+    /// Versão do app.
+    pub app_version: String,
+}
+
+/// Dispositivo que usa o cofre.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DeviceInfoDto {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub app_version: String,
+    /// Último sync concluído (Unix, segundos).
+    pub last_sync_at: i64,
+}
+
+impl From<bkp_core::DeviceInfo> for DeviceInfoDto {
+    fn from(d: bkp_core::DeviceInfo) -> Self {
+        Self {
+            id: d.id,
+            name: d.name,
+            platform: d.platform,
+            app_version: d.app_version,
+            last_sync_at: d.last_sync_at,
+        }
+    }
+}
+
+/// Situação do sync para indicadores na interface.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncStateDto {
+    /// Último contato bem-sucedido com o servidor (Unix, segundos).
+    pub last_success_at: Option<i64>,
+    /// Há alterações offline esperando para subir.
+    pub pending: bool,
+    /// Mensagem do último ciclo que falhou.
+    pub last_error: Option<String>,
+    pub last_status: Option<SyncStatusDto>,
+}
+
+impl From<bkp_storage::SyncState> for SyncStateDto {
+    fn from(s: bkp_storage::SyncState) -> Self {
+        Self {
+            last_success_at: s.last_success_at,
+            pending: s.pending,
+            last_error: s.last_error,
+            last_status: s.last_status.map(|st| match st {
+                bkp_storage::SyncStatus::UpToDate => SyncStatusDto::UpToDate,
+                bkp_storage::SyncStatus::Pulled => SyncStatusDto::Pulled,
+                bkp_storage::SyncStatus::Pushed => SyncStatusDto::Pushed,
+                bkp_storage::SyncStatus::Offline => SyncStatusDto::Offline,
+            }),
+        }
+    }
+}

@@ -245,6 +245,67 @@ impl VaultHandle {
         })
     }
 
+    /// Identificador do cofre (igual em todas as cópias dele); guarde-o no perfil do servidor.
+    pub fn vault_id(&self) -> Result<String, BkpError> {
+        self.with_session(|s| Ok(s.vault.vault_id()))
+    }
+
+    /// Configura o sync deste handle: identidade do dispositivo e, se o perfil já tiver, o id
+    /// esperado do cofre. Chame logo após abrir. Falha com `VaultMismatch` se o cofre aberto for
+    /// outro (descarte o handle). Em cofres locais só registra o dispositivo no cofre.
+    pub fn configure_sync(
+        &self,
+        device: DeviceIdentityDto,
+        expected_vault_id: Option<String>,
+    ) -> Result<(), BkpError> {
+        self.with_session_mut(|s| {
+            let VaultSession { vault, remote, .. } = s;
+            if let Some(r) = remote.as_mut() {
+                r.engine.expect_vault(vault, expected_vault_id.as_deref().filter(|v| !v.is_empty()))?;
+                r.engine.set_device(bkp_storage::DeviceIdentity {
+                    id: device.id,
+                    name: device.name,
+                    platform: device.platform,
+                    app_version: device.app_version,
+                });
+            } else if let Some(expected) = expected_vault_id.as_deref().filter(|v| !v.is_empty())
+                && expected != vault.vault_id()
+            {
+                return Err(BkpError::VaultMismatch {
+                    expected: expected.to_owned(),
+                    found: vault.vault_id(),
+                });
+            }
+            Ok(())
+        })
+    }
+
+    /// Situação do sync (vazia para cofres locais).
+    pub fn sync_state(&self) -> Result<SyncStateDto, BkpError> {
+        self.with_session(|s| {
+            Ok(s.remote.as_ref().map(|r| r.engine.state()).unwrap_or_default().into())
+        })
+    }
+
+    /// Registra este dispositivo no cofre (use antes de `save()` em cofres locais).
+    pub fn register_device(&self, device: DeviceIdentityDto) -> Result<(), BkpError> {
+        self.with_session_mut(|s| {
+            s.vault
+                .register_device(&device.id, &device.name, &device.platform, &device.app_version)?;
+            Ok(())
+        })
+    }
+
+    /// Dispositivos que usam este cofre, do que sincronizou há menos tempo para o mais antigo.
+    pub fn list_devices(&self) -> Result<Vec<DeviceInfoDto>, BkpError> {
+        self.with_session(|s| Ok(s.vault.list_devices().into_iter().map(Into::into).collect()))
+    }
+
+    /// Tira um dispositivo da lista. Não revoga acesso: para isso, troque a senha mestra.
+    pub fn forget_device(&self, device_id: String) -> Result<(), BkpError> {
+        self.with_session_mut(|s| Ok(s.vault.forget_device(&device_id)?))
+    }
+
     /// Serializa e criptografa o cofre atual para gravação via Storage Access Framework.
     pub fn save(&self) -> Result<Vec<u8>, BkpError> {
         self.with_session(|s| {

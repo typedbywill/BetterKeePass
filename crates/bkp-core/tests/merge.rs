@@ -169,14 +169,14 @@ fn forgotten_device_does_not_come_back_on_merge() {
 
     tick();
     a.forget_device("bbbb-2").unwrap();
-    assert!(a.list_devices().is_empty());
+    assert_eq!(a.list_devices(), []);
 
     // `b` ainda tem o registro antigo: o merge não pode ressuscitá-lo.
     a.merge(&b).unwrap();
-    assert!(a.list_devices().is_empty());
+    assert_eq!(a.list_devices(), []);
     // E a lápide chega a `b`.
     b.merge(&a).unwrap();
-    assert!(b.list_devices().is_empty());
+    assert_eq!(b.list_devices(), []);
 }
 
 #[test]

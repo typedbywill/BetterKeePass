@@ -2,7 +2,7 @@ use std::path::Path;
 
 use bkp_ffi::{
     BkpError, CustomFieldInputDto, EntryPatchDto, NewEntryDto, PasskeyAlgorithmDto,
-    PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle, WebDavProfileDto,
+    DeviceIdentityDto, PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle, WebDavProfileDto,
     generate_passphrase, generate_password, test_webdav_connection, totp_setup_field,
 };
 use bkp_storage::testing::{MockWebDav, PASS, USER};
@@ -347,4 +347,57 @@ fn webdav_open_sync_offline_and_resume() {
     let local = VaultHandle::create(None, Some("pw".to_owned()), None).unwrap();
     assert!(!local.is_remote());
     assert!(matches!(local.sync_remote(true), Err(BkpError::InvalidInput { .. })));
+}
+
+fn device(id: &str, name: &str, platform: &str) -> DeviceIdentityDto {
+    DeviceIdentityDto {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        platform: platform.to_owned(),
+        app_version: "0.1.1".to_owned(),
+    }
+}
+
+/// Controle de sync: id do cofre no perfil, registro de dispositivos e estado.
+#[test]
+fn webdav_sync_control_vault_id_devices_and_state() {
+    let server = MockWebDav::start();
+    let seed = VaultHandle::create(Some("Nuvem".to_owned()), Some("pw".to_owned()), None).unwrap();
+    let vault_id = seed.vault_id().unwrap();
+    server.put_direct("c.kdbx", seed.save().unwrap());
+    let cache = std::env::temp_dir().join(format!("bkp-ffi-ctl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&cache);
+    let cache = cache.to_string_lossy().into_owned();
+    let profile = webdav_profile(&server, "c.kdbx");
+    let open = || {
+        VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap()
+    };
+
+    // Perfil com id errado: recusa antes de qualquer sync.
+    let wrong = open();
+    assert!(matches!(
+        wrong.configure_sync(device("phone-1", "Pixel", "android"), Some("00000000-0000-0000-0000-000000000000".to_owned())),
+        Err(BkpError::VaultMismatch { .. })
+    ));
+
+    // Perfil com o id certo (ou ainda sem id): registra o aparelho no primeiro ciclo.
+    let phone = open();
+    phone.configure_sync(device("phone-1", "Pixel", "android"), Some(vault_id)).unwrap();
+    assert!(phone.sync_state().unwrap().last_success_at.is_none());
+    assert_eq!(phone.sync_remote(false).unwrap().status, SyncStatusDto::Pushed);
+    let state = phone.sync_state().unwrap();
+    assert!(state.last_success_at.is_some() && !state.pending && state.last_error.is_none());
+
+    // Um segundo aparelho vê o primeiro depois de sincronizar.
+    let laptop = open();
+    laptop.configure_sync(device("laptop-1", "Notebook", "linux"), None).unwrap();
+    laptop.sync_remote(false).unwrap();
+    let names: Vec<_> = laptop.list_devices().unwrap().into_iter().map(|d| d.name).collect();
+    assert!(names.contains(&"Pixel".to_owned()) && names.contains(&"Notebook".to_owned()), "{names:?}");
+
+    // Esquecer o celular some da lista e não volta no sync seguinte.
+    laptop.forget_device("phone-1".to_owned()).unwrap();
+    laptop.sync_remote(true).unwrap();
+    let names: Vec<_> = laptop.list_devices().unwrap().into_iter().map(|d| d.name).collect();
+    assert_eq!(names, ["Notebook"]);
 }

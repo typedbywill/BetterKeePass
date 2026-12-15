@@ -10,10 +10,12 @@ import {
   Moon,
   Palette,
   Plug,
+  RefreshCw,
   Shield,
   Sun,
 } from 'lucide-react';
 import { PinSetupDialog } from './PinSetupDialog';
+import { SyncPanel } from './SyncPanel';
 import type { Language } from '../i18n';
 import type { Translations } from '../i18n/pt-BR';
 import { cn } from '../lib/cn';
@@ -25,7 +27,7 @@ import { Button, Input, SegmentedControl, Switch } from '../ui';
 const LOCK_PRESETS = [0, 30, 60, 300, 900];
 const CLIPBOARD_PRESETS = [0, 10, 15, 30, 60];
 
-type SettingsCategory = 'appearance' | 'security' | 'integrations' | 'browsers' | 'system';
+type SettingsCategory = 'appearance' | 'security' | 'integrations' | 'sync' | 'browsers' | 'system';
 
 export function SettingsView({ t }: { t: Translations }) {
   const queryClient = useQueryClient();
@@ -142,6 +144,11 @@ export function SettingsView({ t }: { t: Translations }) {
       id: 'integrations',
       label: t.integrationsSection,
       icon: <Plug className="h-4 w-4" aria-hidden="true" />,
+    },
+    {
+      id: 'sync',
+      label: t.syncSection,
+      icon: <RefreshCw className="h-4 w-4" aria-hidden="true" />,
     },
     {
       id: 'browsers',
@@ -727,6 +734,8 @@ export function SettingsView({ t }: { t: Translations }) {
               </div>
             </div>
           )}
+
+          {activeCategory === 'sync' && <SyncPanel t={t} />}
 
           {activeCategory === 'browsers' && (
             <div className="flex flex-col">

@@ -174,7 +174,7 @@ fn other_vault_in_storage_is_refused_not_merged() {
         other => panic!("esperava VaultMismatch, veio {other:?}"),
     }
     // Nada do outro cofre entrou, e o erro aparece no estado.
-    assert_eq!(mine.search("Intruso").unwrap().len(), 0);
+    assert_eq!(mine.search("Intruso").len(), 0);
     assert!(eng.state().last_error.is_some());
 }
 
@@ -209,8 +209,8 @@ fn two_devices_converge_and_both_are_registered() {
     ea.sync(&mut a, &creds(), false).unwrap();
 
     for v in [&a, &b] {
-        assert_eq!(v.search("Do notebook").unwrap().len(), 1);
-        assert_eq!(v.search("Do celular").unwrap().len(), 1);
+        assert_eq!(v.search("Do notebook").len(), 1);
+        assert_eq!(v.search("Do celular").len(), 1);
     }
     let on_disk = Vault::open(&path, creds().password, None).unwrap();
     let names: Vec<_> = on_disk.list_devices().into_iter().map(|d| d.name).collect();

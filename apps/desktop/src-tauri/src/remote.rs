@@ -46,6 +46,10 @@ pub(crate) struct RemoteProfile {
     /// SFTP: impressão digital confiada do servidor (`SHA256:...`).
     #[serde(default)]
     pub host_key: Option<String>,
+    /// Identificador do cofre neste servidor, aprendido na primeira abertura. Arquivos de outro
+    /// cofre passam a ser recusados em vez de mesclados.
+    #[serde(default)]
+    pub vault_id: Option<String>,
 }
 
 fn default_kind() -> String {
@@ -113,6 +117,7 @@ impl RemoteProfileInput {
             auth_method: self.auth_method,
             key_path: self.key_path.filter(|k| !k.trim().is_empty()),
             host_key: self.host_key.filter(|k| !k.trim().is_empty()),
+            vault_id: None,
         }
     }
 }
@@ -260,9 +265,21 @@ pub(crate) fn save_remote_profile(input: RemoteProfileInput) -> Result<RemotePro
         secrets::delete(&profile.id);
     }
 
+    let mut profile = profile;
     let mut profiles = load_profiles();
     match profiles.iter_mut().find(|p| p.id == profile.id) {
-        Some(existing) => *existing = profile.clone(),
+        Some(existing) => {
+            // Mesmo destino: continua exigindo o mesmo cofre. Destino novo: aprende de novo.
+            let same_target = existing.kind == profile.kind
+                && existing.url == profile.url
+                && existing.host == profile.host
+                && existing.port == profile.port
+                && existing.path == profile.path;
+            if same_target {
+                profile.vault_id.clone_from(&existing.vault_id);
+            }
+            *existing = profile.clone();
+        }
         None => profiles.push(profile.clone()),
     }
     save_profiles(&profiles)?;
@@ -279,6 +296,15 @@ pub(crate) fn delete_remote_profile(id: String) -> Result<(), String> {
         OfflineCache::new(dir, &id).clear();
     }
     Ok(())
+}
+
+/// Passa a aceitar outro cofre neste servidor (esquece o id guardado; o próximo `open` aprende o novo).
+#[tauri::command(async)]
+pub(crate) fn reset_remote_vault_id(profile_id: String) -> Result<(), String> {
+    let mut profiles = load_profiles();
+    let p = profiles.iter_mut().find(|p| p.id == profile_id).ok_or("servidor não encontrado")?;
+    p.vault_id = None;
+    save_profiles(&profiles)
 }
 
 /// Obtém a impressão digital do servidor SSH para o usuário conferir e confiar nela.
@@ -347,10 +373,19 @@ pub(crate) async fn open_remote_vault(
             let keyfile_bytes = kf.as_ref().map(fs::read).transpose().map_err(|e| e.to_string())?;
             let creds = Credentials { password: secret, keyfile: keyfile_bytes };
             let storage = storage_for(&profile, &server_password)?;
-            let (vault, engine, source) =
+            let (vault, mut engine, source) =
                 SyncEngine::open_cached(storage, &creds, cache).map_err(|e| e.to_string())?;
+            // Recusa um arquivo de outro cofre; no primeiro uso, guarda o id no perfil.
+            engine.expect_vault(&vault, profile.vault_id.as_deref()).map_err(|e| e.to_string())?;
+            if profile.vault_id.is_none() {
+                let mut profiles = load_profiles();
+                if let Some(p) = profiles.iter_mut().find(|p| p.id == profile.id) {
+                    p.vault_id = Some(vault.vault_id());
+                    let _ = save_profiles(&profiles);
+                }
+            }
             let backups = session_data_dir().unwrap_or_else(std::env::temp_dir).join("backups").join(&profile.id);
-            Ok::<_, String>((vault, engine.with_backups(backups, 10), source))
+            Ok::<_, String>((vault, engine.with_backups(backups, 10).with_device(crate::devices::identity()), source))
         })
         .await
         .map_err(|e| e.to_string())??
