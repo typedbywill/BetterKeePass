@@ -79,7 +79,12 @@ const EntryRow = memo(function EntryRow({
   }, [selected]);
 
   async function handleQuickCopy(uuid: string, field: 'password' | 'username' | 'totp') {
-    await api.copySecret(uuid, field);
+    try {
+      await api.copySecret(uuid, field);
+    } catch {
+      pushToast({ kind: 'danger', title: t.copyErrorToast });
+      return;
+    }
     pushToast({
       kind: 'clipboard',
       title:

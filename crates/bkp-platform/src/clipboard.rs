@@ -6,6 +6,12 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "macos")]
+use arboard::SetExtApple as _;
+#[cfg(all(unix, not(target_os = "macos")))]
+use arboard::SetExtLinux as _;
+#[cfg(windows)]
+use arboard::SetExtWindows as _;
 use secrecy::{ExposeSecret, SecretString};
 use thiserror::Error;
 
@@ -56,7 +62,9 @@ impl ClipboardManager {
                 );
             }
             let cb = g.clipboard.as_mut().expect("inicializado acima");
-            if let Err(e) = cb.set_text(value.clone()) {
+            // Marca como sensível para que gerenciadores de histórico (cliphist, Klipper,
+            // histórico do Windows etc.) não gravem o segredo.
+            if let Err(e) = cb.set().exclude_from_history().text(value.clone()) {
                 // Instância possivelmente inválida: descarta para recriar na próxima vez.
                 g.clipboard = None;
                 return Err(ClipboardError::Backend(e.to_string()));

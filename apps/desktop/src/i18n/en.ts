@@ -138,6 +138,7 @@ export const en: Translations = {
   copiedUsernameToast: 'Username copied',
   copiedTotpToast: 'TOTP code copied',
   copiedUrlToast: 'URL copied',
+  copyErrorToast: 'Could not copy',
   clipboardClearingIn: 'Clearing in',
   savedToast: 'Changes saved to vault',
   deletedToast: 'Entry moved to recycle bin',

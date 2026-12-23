@@ -284,7 +284,12 @@ export function App() {
   const copySelected = useCallback(
     async (field: 'password' | 'username' | 'totp') => {
       if (!selectedEntryId) return;
-      await api.copySecret(selectedEntryId, field);
+      try {
+        await api.copySecret(selectedEntryId, field);
+      } catch {
+        pushToast({ kind: 'danger', title: t.copyErrorToast });
+        return;
+      }
       pushToast({
         kind: 'clipboard',
         title:
@@ -309,7 +314,12 @@ export function App() {
 
   const copySelectedUrl = useCallback(async () => {
     if (!selectedEntry?.url) return;
-    await api.copySecret(selectedEntry.uuid, 'url');
+    try {
+      await api.copySecret(selectedEntry.uuid, 'url');
+    } catch {
+      pushToast({ kind: 'danger', title: t.copyErrorToast });
+      return;
+    }
     pushToast({
       kind: 'clipboard',
       title: t.copiedUrlToast,

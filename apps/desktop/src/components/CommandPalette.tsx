@@ -280,7 +280,12 @@ export function CommandPalette({
     field: 'password' | 'username' | 'totp' | 'url',
   ) {
     if (field === 'url' && !entry.url) return;
-    await api.copySecret(entry.uuid, field);
+    try {
+      await api.copySecret(entry.uuid, field);
+    } catch {
+      pushToast({ kind: 'danger', title: t.copyErrorToast });
+      return;
+    }
     const titles = {
       password: t.copiedPasswordToast,
       username: t.copiedUsernameToast,

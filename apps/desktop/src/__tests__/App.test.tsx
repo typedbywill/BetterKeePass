@@ -216,6 +216,23 @@ describe('BetterKeePass Desktop UI', () => {
     expect(screen.getByRole('dialog', { name: /Atalhos de teclado/i })).toBeInTheDocument();
   });
 
+  it('shows an error instead of a success toast when copying fails', async () => {
+    const copySpy = vi.spyOn(api, 'copySecret').mockRejectedValue(new Error('clipboard'));
+    try {
+      renderApp();
+      await unlockDemoVault();
+
+      fireEvent.keyDown(window, { key: 'ArrowDown' });
+      const detail = screen.getByRole('region', { name: 'Detalhes da entrada' });
+      fireEvent.click(await within(detail).findByRole('button', { name: /Copiar senha/i }));
+
+      expect(await screen.findByText('Não foi possível copiar')).toBeInTheDocument();
+      expect(screen.queryByText('Senha copiada')).not.toBeInTheDocument();
+    } finally {
+      copySpy.mockRestore();
+    }
+  });
+
   it('keeps groups collapsed by default, toggles on click, and persists preference', async () => {
     renderApp();
     await unlockDemoVault();

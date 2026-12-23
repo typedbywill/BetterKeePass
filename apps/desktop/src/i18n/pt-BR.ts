@@ -136,6 +136,7 @@ export const ptBR = {
   copiedUsernameToast: 'Usuário copiado',
   copiedTotpToast: 'Código TOTP copiado',
   copiedUrlToast: 'URL copiada',
+  copyErrorToast: 'Não foi possível copiar',
   clipboardClearingIn: 'Limpeza em',
   savedToast: 'Alterações salvas no cofre',
   deletedToast: 'Entrada movida para a lixeira',

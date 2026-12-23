@@ -517,7 +517,12 @@ export function EntryDetail({
 
   async function handleCopy(field: 'password' | 'username' | 'totp') {
     if (!uuid) return;
-    await api.copySecret(uuid, field);
+    try {
+      await api.copySecret(uuid, field);
+    } catch {
+      pushToast({ kind: 'danger', title: t.copyErrorToast });
+      return;
+    }
     pushToast({
       kind: 'clipboard',
       title:
@@ -1261,13 +1266,15 @@ export function EntryDetail({
                               type="button"
                               aria-label={`${t.copyField}: ${field.name}`}
                               onClick={() => {
-                                void api.copyCustomField(uuid, field.name).then(() => {
-                                  pushToast({
-                                    kind: 'clipboard',
-                                    title: t.copiedFieldToast,
-                                    clearAfterSeconds: clipboardClearSeconds,
-                                  });
-                                });
+                                void api.copyCustomField(uuid, field.name).then(
+                                  () =>
+                                    pushToast({
+                                      kind: 'clipboard',
+                                      title: t.copiedFieldToast,
+                                      clearAfterSeconds: clipboardClearSeconds,
+                                    }),
+                                  () => pushToast({ kind: 'danger', title: t.copyErrorToast }),
+                                );
                               }}
                               className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:text-fg hover:bg-surface-hover cursor-pointer"
                             >
