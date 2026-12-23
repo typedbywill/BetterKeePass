@@ -57,7 +57,8 @@ struct Stored {
 fn now() -> NaiveDateTime {
     // KDBX guarda segundos; truncar evita comparar frações que não sobrevivem ao salvar.
     let secs = Utc::now().timestamp();
-    chrono::DateTime::from_timestamp(secs, 0).map_or_else(|| Utc::now().naive_utc(), |d| d.naive_utc())
+    chrono::DateTime::from_timestamp(secs, 0)
+        .map_or_else(|| Utc::now().naive_utc(), |d| d.naive_utc())
 }
 
 fn valid_id(id: &str) -> bool {
@@ -91,9 +92,17 @@ impl Vault {
     }
 
     /// Registra (ou atualiza) este dispositivo. `last_sync_at` vira "agora".
-    pub fn register_device(&mut self, id: &str, name: &str, platform: &str, app_version: &str) -> Result<()> {
+    pub fn register_device(
+        &mut self,
+        id: &str,
+        name: &str,
+        platform: &str,
+        app_version: &str,
+    ) -> Result<()> {
         if !valid_id(id) {
-            return Err(CoreError::InvalidInput(format!("id de dispositivo inválido: {id}")));
+            return Err(CoreError::InvalidInput(format!(
+                "id de dispositivo inválido: {id}"
+            )));
         }
         let at = now();
         let stored = Stored {
@@ -103,7 +112,10 @@ impl Vault {
             last_sync_at: at.and_utc().timestamp(),
             removed: false,
         };
-        self.db.meta.custom_data.insert(key_for(id), encode(&stored, at)?);
+        self.db
+            .meta
+            .custom_data
+            .insert(key_for(id), encode(&stored, at)?);
         Ok(())
     }
 
@@ -134,14 +146,20 @@ impl Vault {
                 })
             })
             .collect();
-        out.sort_by(|a, b| b.last_sync_at.cmp(&a.last_sync_at).then_with(|| a.id.cmp(&b.id)));
+        out.sort_by(|a, b| {
+            b.last_sync_at
+                .cmp(&a.last_sync_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         out
     }
 
     /// Tira um dispositivo da lista (lápide). Não revoga acesso: para isso, troque a senha mestra.
     pub fn forget_device(&mut self, id: &str) -> Result<()> {
         if !valid_id(id) {
-            return Err(CoreError::InvalidInput(format!("id de dispositivo inválido: {id}")));
+            return Err(CoreError::InvalidInput(format!(
+                "id de dispositivo inválido: {id}"
+            )));
         }
         let stored = Stored {
             name: String::new(),
@@ -150,7 +168,10 @@ impl Vault {
             last_sync_at: 0,
             removed: true,
         };
-        self.db.meta.custom_data.insert(key_for(id), encode(&stored, now())?);
+        self.db
+            .meta
+            .custom_data
+            .insert(key_for(id), encode(&stored, now())?);
         Ok(())
     }
 

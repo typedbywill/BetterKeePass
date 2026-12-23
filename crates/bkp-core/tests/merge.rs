@@ -86,7 +86,10 @@ fn merge_is_idempotent() {
     let first = a.merge(&b).unwrap();
     assert!(first.changed());
     let second = a.merge(&b).unwrap();
-    assert!(!second.changed(), "segundo merge não deve alterar nada: {second:?}");
+    assert!(
+        !second.changed(),
+        "segundo merge não deve alterar nada: {second:?}"
+    );
 }
 
 #[test]
@@ -116,7 +119,10 @@ fn edit_after_remote_deletion_keeps_entry() {
     .unwrap();
 
     a.merge(&b).unwrap();
-    assert!(a.entry_details(id, false).is_ok(), "edição mais nova que a exclusão deve sobreviver");
+    assert!(
+        a.entry_details(id, false).is_ok(),
+        "edição mais nova que a exclusão deve sobreviver"
+    );
 }
 
 #[test]
@@ -128,7 +134,10 @@ fn move_propagates() {
 
     let report = a.merge(&b).unwrap();
     assert!(report.moved >= 1, "{report:?}");
-    assert_eq!(a.entry_details(id, false).unwrap().summary.group_path, "Trabalho");
+    assert_eq!(
+        a.entry_details(id, false).unwrap().summary.group_path,
+        "Trabalho"
+    );
 }
 
 // ---------- Registro de dispositivos ----------
@@ -143,8 +152,10 @@ fn vault_id_is_shared_by_copies_and_differs_between_vaults() {
 #[test]
 fn device_registry_is_united_and_survives_save() {
     let (mut a, mut b, _) = fork();
-    a.register_device("aaaa-1", "Notebook", "linux", "0.1.1").unwrap();
-    b.register_device("bbbb-2", "Celular", "android", "0.1.1").unwrap();
+    a.register_device("aaaa-1", "Notebook", "linux", "0.1.1")
+        .unwrap();
+    b.register_device("bbbb-2", "Celular", "android", "0.1.1")
+        .unwrap();
 
     a.merge(&b).unwrap();
     b.merge(&a).unwrap();
@@ -156,14 +167,22 @@ fn device_registry_is_united_and_survives_save() {
 
     let bytes = a.save_to_bytes(Some(pw()), None).unwrap();
     let reopened = Vault::open_from_bytes(&bytes, Some(pw()), None).unwrap();
-    let phone = reopened.list_devices().into_iter().find(|d| d.id == "bbbb-2").unwrap();
-    assert_eq!((phone.name.as_str(), phone.platform.as_str()), ("Celular", "android"));
+    let phone = reopened
+        .list_devices()
+        .into_iter()
+        .find(|d| d.id == "bbbb-2")
+        .unwrap();
+    assert_eq!(
+        (phone.name.as_str(), phone.platform.as_str()),
+        ("Celular", "android")
+    );
 }
 
 #[test]
 fn forgotten_device_does_not_come_back_on_merge() {
     let (mut a, mut b, _) = fork();
-    b.register_device("bbbb-2", "Celular", "android", "0.1.1").unwrap();
+    b.register_device("bbbb-2", "Celular", "android", "0.1.1")
+        .unwrap();
     a.merge(&b).unwrap();
     assert_eq!(a.list_devices().len(), 1);
 
@@ -182,10 +201,12 @@ fn forgotten_device_does_not_come_back_on_merge() {
 #[test]
 fn newer_device_record_wins() {
     let (mut a, mut b, _) = fork();
-    a.register_device("aaaa-1", "Nome velho", "linux", "0.1.0").unwrap();
+    a.register_device("aaaa-1", "Nome velho", "linux", "0.1.0")
+        .unwrap();
     b.merge(&a).unwrap();
     tick();
-    a.register_device("aaaa-1", "Nome novo", "linux", "0.1.1").unwrap();
+    a.register_device("aaaa-1", "Nome novo", "linux", "0.1.1")
+        .unwrap();
     b.merge(&a).unwrap();
     assert_eq!(b.list_devices()[0].name, "Nome novo");
 }
@@ -194,5 +215,5 @@ fn newer_device_record_wins() {
 fn invalid_device_id_is_rejected() {
     let mut v = Vault::create(None);
     assert!(v.register_device("../x", "n", "linux", "1").is_err());
-    assert!(v.forget_device("", ).is_err());
+    assert!(v.forget_device("",).is_err());
 }

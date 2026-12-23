@@ -261,7 +261,10 @@ impl VaultHandle {
         self.with_session_mut(|s| {
             let VaultSession { vault, remote, .. } = s;
             if let Some(r) = remote.as_mut() {
-                r.engine.expect_vault(vault, expected_vault_id.as_deref().filter(|v| !v.is_empty()))?;
+                r.engine.expect_vault(
+                    vault,
+                    expected_vault_id.as_deref().filter(|v| !v.is_empty()),
+                )?;
                 r.engine.set_device(bkp_storage::DeviceIdentity {
                     id: device.id,
                     name: device.name,
@@ -283,15 +286,23 @@ impl VaultHandle {
     /// Situação do sync (vazia para cofres locais).
     pub fn sync_state(&self) -> Result<SyncStateDto, BkpError> {
         self.with_session(|s| {
-            Ok(s.remote.as_ref().map(|r| r.engine.state()).unwrap_or_default().into())
+            Ok(s.remote
+                .as_ref()
+                .map(|r| r.engine.state())
+                .unwrap_or_default()
+                .into())
         })
     }
 
     /// Registra este dispositivo no cofre (use antes de `save()` em cofres locais).
     pub fn register_device(&self, device: DeviceIdentityDto) -> Result<(), BkpError> {
         self.with_session_mut(|s| {
-            s.vault
-                .register_device(&device.id, &device.name, &device.platform, &device.app_version)?;
+            s.vault.register_device(
+                &device.id,
+                &device.name,
+                &device.platform,
+                &device.app_version,
+            )?;
             Ok(())
         })
     }
@@ -662,7 +673,10 @@ pub fn test_webdav_connection(
 
 /// Confere host, credenciais e caminho de um servidor SFTP: o arquivo `.kdbx` precisa existir.
 #[uniffi::export]
-pub fn test_sftp_connection(profile: SftpProfileDto, backend_secret: String) -> Result<(), BkpError> {
+pub fn test_sftp_connection(
+    profile: SftpProfileDto,
+    backend_secret: String,
+) -> Result<(), BkpError> {
     match sftp_from(&profile, backend_secret)?.revision()? {
         Some(_) => Ok(()),
         None => Err(BkpError::NotFound {

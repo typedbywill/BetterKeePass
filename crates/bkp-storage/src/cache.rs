@@ -42,9 +42,18 @@ impl OfflineCache {
     pub fn new(dir: impl Into<PathBuf>, id: &str) -> Self {
         let id = id
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect();
-        Self { dir: dir.into(), id }
+        Self {
+            dir: dir.into(),
+            id,
+        }
     }
 
     fn vault_path(&self) -> PathBuf {
@@ -60,15 +69,27 @@ impl OfflineCache {
     pub fn store(&self, bytes: &[u8], last_rev: Option<&Revision>, dirty: bool) -> Result<()> {
         fs::create_dir_all(&self.dir)?;
         write_atomic(&self.vault_path(), bytes)?;
-        let state = CacheState { last_rev: last_rev.cloned(), dirty };
-        write_atomic(&self.state_path(), &serde_json::to_vec(&state).map_err(std::io::Error::other)?)
+        let state = CacheState {
+            last_rev: last_rev.cloned(),
+            dirty,
+        };
+        write_atomic(
+            &self.state_path(),
+            &serde_json::to_vec(&state).map_err(std::io::Error::other)?,
+        )
     }
 
     /// Atualiza só o estado (ex.: limpar `dirty` depois de enviar).
     pub fn mark(&self, last_rev: Option<&Revision>, dirty: bool) -> Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let state = CacheState { last_rev: last_rev.cloned(), dirty };
-        write_atomic(&self.state_path(), &serde_json::to_vec(&state).map_err(std::io::Error::other)?)
+        let state = CacheState {
+            last_rev: last_rev.cloned(),
+            dirty,
+        };
+        write_atomic(
+            &self.state_path(),
+            &serde_json::to_vec(&state).map_err(std::io::Error::other)?,
+        )
     }
 
     /// Lê o cache, se existir.
@@ -82,7 +103,11 @@ impl OfflineCache {
             .ok()
             .and_then(|raw| serde_json::from_slice(&raw).ok())
             .unwrap_or_default();
-        Ok(Some(CachedVault { bytes, last_rev: state.last_rev, dirty: state.dirty }))
+        Ok(Some(CachedVault {
+            bytes,
+            last_rev: state.last_rev,
+            dirty: state.dirty,
+        }))
     }
 
     /// Apaga o cache (ao remover o perfil).

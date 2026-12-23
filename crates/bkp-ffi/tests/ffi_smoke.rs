@@ -1,9 +1,10 @@
 use std::path::Path;
 
 use bkp_ffi::{
-    BkpError, CustomFieldInputDto, EntryPatchDto, NewEntryDto, PasskeyAlgorithmDto,
-    DeviceIdentityDto, PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle, WebDavProfileDto,
-    generate_passphrase, generate_password, test_webdav_connection, totp_setup_field,
+    BkpError, CustomFieldInputDto, DeviceIdentityDto, EntryPatchDto, NewEntryDto,
+    PasskeyAlgorithmDto, PasskeyCreateRequestDto, PasswordOptionsDto, SyncStatusDto, VaultHandle,
+    WebDavProfileDto, generate_passphrase, generate_password, test_webdav_connection,
+    totp_setup_field,
 };
 use bkp_storage::testing::{MockWebDav, PASS, USER};
 use std::sync::atomic::Ordering;
@@ -263,7 +264,10 @@ fn merge_from_bytes_propagates_edits_and_deletions() {
     let again = phone
         .merge_from_bytes(remote_bytes, Some("pw".to_owned()), None)
         .unwrap();
-    assert_eq!((again.added, again.updated, again.deleted, again.moved), (0, 0, 0, 0));
+    assert_eq!(
+        (again.added, again.updated, again.deleted, again.moved),
+        (0, 0, 0, 0)
+    );
 
     // Chave diferente no remoto -> erro claro, nada é mesclado.
     let other = VaultHandle::create(Some("X".to_owned()), Some("outra".to_owned()), None).unwrap();
@@ -316,7 +320,14 @@ fn webdav_open_sync_offline_and_resume() {
     ));
 
     // Abre online, edita e sobe.
-    let h = VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap();
+    let h = VaultHandle::open_webdav(
+        profile.clone(),
+        PASS.to_owned(),
+        cache.clone(),
+        Some("pw".to_owned()),
+        None,
+    )
+    .unwrap();
     assert!(h.is_remote() && !h.opened_offline());
     h.add_entry(new_entry("Criada no celular")).unwrap();
     assert_eq!(h.sync_remote(true).unwrap().status, SyncStatusDto::Pushed);
@@ -327,11 +338,21 @@ fn webdav_open_sync_offline_and_resume() {
     h.add_entry(new_entry("Criada offline")).unwrap();
     assert_eq!(h.sync_remote(true).unwrap().status, SyncStatusDto::Offline);
     assert!(h.has_pending_changes());
-    assert!(matches!(h.remote_needs_sync(), Err(BkpError::Network { .. })));
+    assert!(matches!(
+        h.remote_needs_sync(),
+        Err(BkpError::Network { .. })
+    ));
     h.lock();
 
     // Reabre sem rede: usa a cópia local, com a edição offline.
-    let h2 = VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap();
+    let h2 = VaultHandle::open_webdav(
+        profile.clone(),
+        PASS.to_owned(),
+        cache.clone(),
+        Some("pw".to_owned()),
+        None,
+    )
+    .unwrap();
     assert!(h2.opened_offline() && h2.has_pending_changes());
 
     // Rede volta: sincroniza e a edição offline chega ao servidor.
@@ -339,14 +360,27 @@ fn webdav_open_sync_offline_and_resume() {
     assert!(h2.remote_needs_sync().unwrap());
     assert_eq!(h2.sync_remote(false).unwrap().status, SyncStatusDto::Pushed);
     assert!(!h2.has_pending_changes());
-    let remote = VaultHandle::open(server.get_direct("c.kdbx").unwrap(), Some("pw".to_owned()), None).unwrap();
-    let titles: Vec<_> = remote.search(String::new()).unwrap().into_iter().map(|e| e.title).collect();
+    let remote = VaultHandle::open(
+        server.get_direct("c.kdbx").unwrap(),
+        Some("pw".to_owned()),
+        None,
+    )
+    .unwrap();
+    let titles: Vec<_> = remote
+        .search(String::new())
+        .unwrap()
+        .into_iter()
+        .map(|e| e.title)
+        .collect();
     assert!(titles.contains(&"Criada offline".to_owned()), "{titles:?}");
 
     // Vault local (não remoto) rejeita operações de servidor.
     let local = VaultHandle::create(None, Some("pw".to_owned()), None).unwrap();
     assert!(!local.is_remote());
-    assert!(matches!(local.sync_remote(true), Err(BkpError::InvalidInput { .. })));
+    assert!(matches!(
+        local.sync_remote(true),
+        Err(BkpError::InvalidInput { .. })
+    ));
 }
 
 fn device(id: &str, name: &str, platform: &str) -> DeviceIdentityDto {
@@ -370,34 +404,64 @@ fn webdav_sync_control_vault_id_devices_and_state() {
     let cache = cache.to_string_lossy().into_owned();
     let profile = webdav_profile(&server, "c.kdbx");
     let open = || {
-        VaultHandle::open_webdav(profile.clone(), PASS.to_owned(), cache.clone(), Some("pw".to_owned()), None).unwrap()
+        VaultHandle::open_webdav(
+            profile.clone(),
+            PASS.to_owned(),
+            cache.clone(),
+            Some("pw".to_owned()),
+            None,
+        )
+        .unwrap()
     };
 
     // Perfil com id errado: recusa antes de qualquer sync.
     let wrong = open();
     assert!(matches!(
-        wrong.configure_sync(device("phone-1", "Pixel", "android"), Some("00000000-0000-0000-0000-000000000000".to_owned())),
+        wrong.configure_sync(
+            device("phone-1", "Pixel", "android"),
+            Some("00000000-0000-0000-0000-000000000000".to_owned())
+        ),
         Err(BkpError::VaultMismatch { .. })
     ));
 
     // Perfil com o id certo (ou ainda sem id): registra o aparelho no primeiro ciclo.
     let phone = open();
-    phone.configure_sync(device("phone-1", "Pixel", "android"), Some(vault_id)).unwrap();
+    phone
+        .configure_sync(device("phone-1", "Pixel", "android"), Some(vault_id))
+        .unwrap();
     assert!(phone.sync_state().unwrap().last_success_at.is_none());
-    assert_eq!(phone.sync_remote(false).unwrap().status, SyncStatusDto::Pushed);
+    assert_eq!(
+        phone.sync_remote(false).unwrap().status,
+        SyncStatusDto::Pushed
+    );
     let state = phone.sync_state().unwrap();
     assert!(state.last_success_at.is_some() && !state.pending && state.last_error.is_none());
 
     // Um segundo aparelho vê o primeiro depois de sincronizar.
     let laptop = open();
-    laptop.configure_sync(device("laptop-1", "Notebook", "linux"), None).unwrap();
+    laptop
+        .configure_sync(device("laptop-1", "Notebook", "linux"), None)
+        .unwrap();
     laptop.sync_remote(false).unwrap();
-    let names: Vec<_> = laptop.list_devices().unwrap().into_iter().map(|d| d.name).collect();
-    assert!(names.contains(&"Pixel".to_owned()) && names.contains(&"Notebook".to_owned()), "{names:?}");
+    let names: Vec<_> = laptop
+        .list_devices()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert!(
+        names.contains(&"Pixel".to_owned()) && names.contains(&"Notebook".to_owned()),
+        "{names:?}"
+    );
 
     // Esquecer o celular some da lista e não volta no sync seguinte.
     laptop.forget_device("phone-1".to_owned()).unwrap();
     laptop.sync_remote(true).unwrap();
-    let names: Vec<_> = laptop.list_devices().unwrap().into_iter().map(|d| d.name).collect();
+    let names: Vec<_> = laptop
+        .list_devices()
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
     assert_eq!(names, ["Notebook"]);
 }

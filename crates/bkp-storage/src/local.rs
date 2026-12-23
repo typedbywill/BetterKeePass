@@ -181,12 +181,32 @@ mod tests {
     #[test]
     fn recognizes_conflict_names() {
         let (s, e) = ("Cofre", "kdbx");
-        assert!(is_conflict_name("Cofre.sync-conflict-20240101-120000-ABCDEFG.kdbx", s, e));
-        assert!(is_conflict_name("Cofre (conflicted copy 2024-01-01 120000).kdbx", s, e));
-        assert!(is_conflict_name("Cofre (Conflicted copy de Ana 2024-01-01).kdbx", s, e));
+        assert!(is_conflict_name(
+            "Cofre.sync-conflict-20240101-120000-ABCDEFG.kdbx",
+            s,
+            e
+        ));
+        assert!(is_conflict_name(
+            "Cofre (conflicted copy 2024-01-01 120000).kdbx",
+            s,
+            e
+        ));
+        assert!(is_conflict_name(
+            "Cofre (Conflicted copy de Ana 2024-01-01).kdbx",
+            s,
+            e
+        ));
         assert!(!is_conflict_name("Cofre.kdbx", s, e));
         assert!(!is_conflict_name("Cofre2.kdbx", s, e));
-        assert!(!is_conflict_name("Cofre.sync-conflict-20240101-120000-ABCDEFG.kdbx.merged", s, e));
-        assert!(!is_conflict_name("Outro.sync-conflict-20240101-120000-ABCDEFG.kdbx", s, e));
+        assert!(!is_conflict_name(
+            "Cofre.sync-conflict-20240101-120000-ABCDEFG.kdbx.merged",
+            s,
+            e
+        ));
+        assert!(!is_conflict_name(
+            "Outro.sync-conflict-20240101-120000-ABCDEFG.kdbx",
+            s,
+            e
+        ));
     }
 }

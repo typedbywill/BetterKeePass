@@ -53,10 +53,15 @@ impl WebDav {
             "http" if cfg.allow_insecure_http || is_loopback(host) => {}
             "http" => {
                 return Err(StorageError::InvalidConfig(
-                    "http:// envia a senha em texto claro; use https:// ou permita explicitamente".into(),
+                    "http:// envia a senha em texto claro; use https:// ou permita explicitamente"
+                        .into(),
                 ));
             }
-            _ => return Err(StorageError::InvalidConfig("a URL deve começar com https://".into())),
+            _ => {
+                return Err(StorageError::InvalidConfig(
+                    "a URL deve começar com https://".into(),
+                ));
+            }
         }
         if path.len() <= 1 || path.ends_with('/') {
             return Err(StorageError::InvalidConfig(
@@ -64,8 +69,11 @@ impl WebDav {
             ));
         }
 
-        let token = base64::engine::general_purpose::STANDARD
-            .encode(format!("{}:{}", cfg.username, cfg.password.expose_secret()));
+        let token = base64::engine::general_purpose::STANDARD.encode(format!(
+            "{}:{}",
+            cfg.username,
+            cfg.password.expose_secret()
+        ));
         Ok(Self {
             url: cfg.url.clone(),
             auth: format!("Basic {token}"),
@@ -80,7 +88,13 @@ impl WebDav {
         }
     }
 
-    fn request(&self, method: &str, url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<Resp> {
+    fn request(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, String)],
+        body: &[u8],
+    ) -> Result<Resp> {
         let method = attohttpc::Method::from_bytes(method.as_bytes())
             .map_err(|e| StorageError::InvalidConfig(e.to_string()))?;
         let invalid = |e: attohttpc::Error| StorageError::InvalidConfig(e.to_string());
@@ -110,7 +124,9 @@ impl WebDav {
         match status {
             401 | 403 => return Err(StorageError::Unauthorized),
             429 | 500..=599 => {
-                return Err(StorageError::Unavailable(format!("o servidor respondeu HTTP {status}")));
+                return Err(StorageError::Unavailable(format!(
+                    "o servidor respondeu HTTP {status}"
+                )));
             }
             301 | 302 | 303 | 307 | 308 => {
                 return Err(StorageError::InvalidConfig(format!(
@@ -127,7 +143,11 @@ impl WebDav {
         let body = resp
             .bytes()
             .map_err(|e| StorageError::Unavailable(e.to_string()))?;
-        Ok(Resp { status, headers, body })
+        Ok(Resp {
+            status,
+            headers,
+            body,
+        })
     }
 
     fn parent_url(&self) -> &str {
@@ -172,7 +192,9 @@ fn split_url(url: &str) -> Option<(&str, &str, &str)> {
 }
 
 fn has_real_etag(rev: &Revision) -> bool {
-    rev.etag.as_deref().is_some_and(|e| !e.starts_with(LM_PREFIX))
+    rev.etag
+        .as_deref()
+        .is_some_and(|e| !e.starts_with(LM_PREFIX))
 }
 
 fn percent_decode(s: &str) -> String {
@@ -215,7 +237,10 @@ fn parse_hrefs(xml: &str) -> Vec<String> {
         let start = pos + rel + "href>".len();
         // Tag de fechamento (`</d:href>`): o trecho depois do último `<` começa com `/`.
         let before = &lower[..start - "href>".len()];
-        let is_closing = before.rsplit('<').next().is_some_and(|t| t.starts_with('/'));
+        let is_closing = before
+            .rsplit('<')
+            .next()
+            .is_some_and(|t| t.starts_with('/'));
         if let Some(end_rel) = lower[start..].find('<') {
             if !is_closing {
                 out.push(xml[start..start + end_rel].trim().to_owned());
@@ -254,7 +279,8 @@ impl Storage for WebDav {
     }
 
     fn write_if_match(&self, bytes: &[u8], expected: Option<&Revision>) -> Result<WriteOutcome> {
-        let mut headers: Vec<(&str, String)> = vec![("Content-Type", "application/octet-stream".into())];
+        let mut headers: Vec<(&str, String)> =
+            vec![("Content-Type", "application/octet-stream".into())];
         match expected {
             None => headers.push(("If-None-Match", "*".into())),
             Some(rev) if has_real_etag(rev) => {
@@ -290,7 +316,10 @@ impl Storage for WebDav {
         let resp = self.request(
             "PROPFIND",
             self.parent_url(),
-            &[("Depth", "1".into()), ("Content-Type", "application/xml".into())],
+            &[
+                ("Depth", "1".into()),
+                ("Content-Type", "application/xml".into()),
+            ],
             body,
         )?;
         if !matches!(resp.status, 200..=299) {
@@ -342,7 +371,10 @@ impl Storage for WebDav {
         if matches!(resp.status, 200..=299) {
             Ok(())
         } else {
-            Err(StorageError::Unavailable(format!("MOVE retornou HTTP {}", resp.status)))
+            Err(StorageError::Unavailable(format!(
+                "MOVE retornou HTTP {}",
+                resp.status
+            )))
         }
     }
 }
@@ -358,7 +390,11 @@ mod tests {
                    <response><href>/dav/a%20b.kdbx</href></response></d:multistatus>";
         assert_eq!(
             parse_hrefs(xml),
-            ["/dav/Cofre.kdbx", "/dav/Cofre.sync-conflict-1.kdbx", "/dav/a%20b.kdbx"]
+            [
+                "/dav/Cofre.kdbx",
+                "/dav/Cofre.sync-conflict-1.kdbx",
+                "/dav/a%20b.kdbx"
+            ]
         );
     }
 

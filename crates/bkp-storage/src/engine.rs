@@ -18,7 +18,9 @@ const MAX_ATTEMPTS: usize = 5;
 const HEARTBEAT_SECS: i64 = 12 * 60 * 60;
 
 fn now_secs() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 /// Como este dispositivo aparece no registro de dispositivos do cofre.
@@ -139,7 +141,10 @@ impl<S: Storage> SyncEngine<S> {
 
     /// Situação atual do sync.
     pub fn state(&self) -> SyncState {
-        SyncState { pending: self.pending_dirty, ..self.state.clone() }
+        SyncState {
+            pending: self.pending_dirty,
+            ..self.state.clone()
+        }
     }
 
     /// Confere se o cofre aberto é o esperado (id guardado no perfil) e passa a exigi-lo nos
@@ -149,7 +154,10 @@ impl<S: Storage> SyncEngine<S> {
         if let Some(expected) = expected
             && expected != found
         {
-            return Err(StorageError::VaultMismatch { expected: expected.to_owned(), found });
+            return Err(StorageError::VaultMismatch {
+                expected: expected.to_owned(),
+                found,
+            });
         }
         self.vault_id = Some(found);
         Ok(())
@@ -168,7 +176,9 @@ impl<S: Storage> SyncEngine<S> {
     /// `true` se o registro deste dispositivo no cofre está ausente ou velho.
     fn heartbeat_due(&self, vault: &Vault) -> bool {
         self.device.as_ref().is_some_and(|d| {
-            vault.device_last_sync(&d.id).is_none_or(|t| now_secs() - t >= HEARTBEAT_SECS)
+            vault
+                .device_last_sync(&d.id)
+                .is_none_or(|t| now_secs() - t >= HEARTBEAT_SECS)
         })
     }
 
@@ -220,7 +230,8 @@ impl<S: Storage> SyncEngine<S> {
     /// Abre o cofre do armazenamento e registra a revisão lida.
     pub fn open(storage: S, creds: &Credentials) -> Result<(Vault, Self)> {
         let (bytes, rev) = storage.read()?;
-        let vault = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
+        let vault =
+            Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
         let mut engine = Self::new(storage, Some(rev));
         engine.vault_id = Some(vault.vault_id());
         Ok((vault, engine))
@@ -267,7 +278,12 @@ impl<S: Storage> SyncEngine<S> {
     }
 
     /// Executa um ciclo. `dirty` indica que o cofre local tem alterações ainda não gravadas no remoto.
-    pub fn sync(&mut self, vault: &mut Vault, creds: &Credentials, dirty: bool) -> Result<SyncReport> {
+    pub fn sync(
+        &mut self,
+        vault: &mut Vault,
+        creds: &Credentials,
+        dirty: bool,
+    ) -> Result<SyncReport> {
         let dirty = dirty || self.pending_dirty;
         let result = self.sync_inner_tracked(vault, creds, dirty);
         match &result {
@@ -283,7 +299,12 @@ impl<S: Storage> SyncEngine<S> {
         result
     }
 
-    fn sync_inner_tracked(&mut self, vault: &mut Vault, creds: &Credentials, dirty: bool) -> Result<SyncReport> {
+    fn sync_inner_tracked(
+        &mut self,
+        vault: &mut Vault,
+        creds: &Credentials,
+        dirty: bool,
+    ) -> Result<SyncReport> {
         match self.sync_inner(vault, creds, dirty) {
             Ok((report, remote_bytes)) => {
                 if let Some(cache) = &self.cache {
@@ -299,7 +320,8 @@ impl<S: Storage> SyncEngine<S> {
             }
             Err(e) if e.is_unavailable() && self.cache.is_some() => {
                 if dirty && let Some(cache) = &self.cache {
-                    let bytes = vault.save_to_bytes(creds.password.clone(), creds.keyfile.as_deref())?;
+                    let bytes =
+                        vault.save_to_bytes(creds.password.clone(), creds.keyfile.as_deref())?;
                     cache.store(&bytes, self.last_rev.as_ref(), true)?;
                     self.pending_dirty = true;
                 }
@@ -333,7 +355,12 @@ impl<S: Storage> SyncEngine<S> {
             let siblings = self.storage.list_conflict_siblings()?;
             let heartbeat = self.heartbeat_due(vault);
 
-            if !dirty && !heartbeat && siblings.is_empty() && current.is_some() && current == self.last_rev {
+            if !dirty
+                && !heartbeat
+                && siblings.is_empty()
+                && current.is_some()
+                && current == self.last_rev
+            {
                 return Ok((
                     SyncReport {
                         merge: total,
@@ -348,7 +375,11 @@ impl<S: Storage> SyncEngine<S> {
             let mut read_rev = current.clone();
             if current.is_some() {
                 let (bytes, rev) = self.storage.read()?;
-                let remote = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
+                let remote = Vault::open_from_bytes(
+                    &bytes,
+                    creds.password.clone(),
+                    creds.keyfile.as_deref(),
+                )?;
                 self.check_vault(&remote)?;
                 accumulate(&mut total, &vault.merge(&remote)?);
                 read_rev = Some(rev);
@@ -358,7 +389,11 @@ impl<S: Storage> SyncEngine<S> {
             let mut absorbed = Vec::new();
             for sib in &siblings {
                 let bytes = self.storage.read_sibling(sib)?;
-                let other = Vault::open_from_bytes(&bytes, creds.password.clone(), creds.keyfile.as_deref())?;
+                let other = Vault::open_from_bytes(
+                    &bytes,
+                    creds.password.clone(),
+                    creds.keyfile.as_deref(),
+                )?;
                 self.check_vault(&other)?;
                 accumulate(&mut total, &vault.merge(&other)?);
                 absorbed.push(sib.clone());
@@ -367,8 +402,19 @@ impl<S: Storage> SyncEngine<S> {
             let must_write = dirty || heartbeat || !absorbed.is_empty() || read_rev.is_none();
             if !must_write {
                 self.last_rev = read_rev;
-                let status = if total.changed() { SyncStatus::Pulled } else { SyncStatus::UpToDate };
-                return Ok((SyncReport { merge: total, status, siblings_merged }, remote_bytes));
+                let status = if total.changed() {
+                    SyncStatus::Pulled
+                } else {
+                    SyncStatus::UpToDate
+                };
+                return Ok((
+                    SyncReport {
+                        merge: total,
+                        status,
+                        siblings_merged,
+                    },
+                    remote_bytes,
+                ));
             }
 
             if let Some(d) = &self.device {
@@ -387,7 +433,11 @@ impl<S: Storage> SyncEngine<S> {
                     }
                     siblings_merged += absorbed.len();
                     return Ok((
-                        SyncReport { merge: total, status: SyncStatus::Pushed, siblings_merged },
+                        SyncReport {
+                            merge: total,
+                            status: SyncStatus::Pushed,
+                            siblings_merged,
+                        },
                         Some(out),
                     ));
                 }

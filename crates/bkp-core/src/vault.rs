@@ -322,7 +322,9 @@ impl Vault {
 
     /// Remove a entrada e registra o tombstone (`DeletedObjects`) para que a exclusão se propague no merge.
     fn remove_entry_tracked(&mut self, id: EntryId) {
-        self.db.deleted_objects.insert(id.uuid(), Some(Times::now()));
+        self.db
+            .deleted_objects
+            .insert(id.uuid(), Some(Times::now()));
         if let Some(entry) = self.db.entry_mut(id) {
             entry.remove();
         }

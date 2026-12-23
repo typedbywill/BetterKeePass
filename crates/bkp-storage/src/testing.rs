@@ -70,7 +70,12 @@ impl MockWebDav {
 
     #[must_use]
     pub fn get_direct(&self, name: &str) -> Option<Vec<u8>> {
-        self.state.lock().unwrap().files.get(&format!("/dav/{name}")).map(|f| f.0.clone())
+        self.state
+            .lock()
+            .unwrap()
+            .files
+            .get(&format!("/dav/{name}"))
+            .map(|f| f.0.clone())
     }
 
     #[must_use]
@@ -102,12 +107,18 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
     let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap().split(' ');
-    let (method, path) = (first.next().unwrap().to_owned(), first.next().unwrap().to_owned());
+    let (method, path) = (
+        first.next().unwrap().to_owned(),
+        first.next().unwrap().to_owned(),
+    );
     let headers: HashMap<String, String> = lines
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
         .collect();
-    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     while buf.len() < head_end + len {
         let n = conn.read(&mut tmp).unwrap_or(0);
         if n == 0 {
@@ -160,7 +171,8 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
             }
             "PROPFIND" => {
                 let dir = path.trim_end_matches('/').to_owned();
-                let mut xml = String::from("<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\">");
+                let mut xml =
+                    String::from("<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\">");
                 for key in s.files.keys() {
                     if key.rsplit_once('/').is_some_and(|(p, _)| p == dir) {
                         let _ = write!(xml, "<d:response><d:href>{key}</d:href></d:response>");
@@ -174,7 +186,9 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
             }
             "MOVE" => {
                 let dest = headers.get("destination").cloned().unwrap_or_default();
-                let dest_path = dest.split_once("//").and_then(|(_, r)| r.find('/').map(|i| r[i..].to_owned()));
+                let dest_path = dest
+                    .split_once("//")
+                    .and_then(|(_, r)| r.find('/').map(|i| r[i..].to_owned()));
                 match (s.files.remove(&path), dest_path) {
                     (Some(f), Some(d)) => {
                         s.files.insert(d, f);
@@ -200,4 +214,3 @@ fn handle(mut conn: TcpStream, state: &Mutex<State>) {
         let _ = conn.write_all(&resp_body);
     }
 }
-

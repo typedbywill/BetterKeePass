@@ -55,7 +55,9 @@ pub enum StorageError {
     },
 
     /// O arquivo do armazenamento (ou uma cópia conflitante) é de outro cofre: não foi mesclado.
-    #[error("este arquivo é outro cofre (esperado {expected}, encontrado {found}); nada foi mesclado")]
+    #[error(
+        "este arquivo é outro cofre (esperado {expected}, encontrado {found}); nada foi mesclado"
+    )]
     VaultMismatch {
         /// Identificador do cofre aberto neste dispositivo.
         expected: String,

@@ -4,13 +4,16 @@ use std::{fs, path::PathBuf, thread::sleep, time::Duration};
 
 use bkp_core::{EntryPatch, NewEntry, Vault};
 use bkp_storage::{
-    Credentials, DeviceIdentity, LocalFile, Revision, Storage, StorageError, SyncEngine, SyncStatus,
-    WriteOutcome,
+    Credentials, DeviceIdentity, LocalFile, Revision, Storage, StorageError, SyncEngine,
+    SyncStatus, WriteOutcome,
 };
 use secrecy::SecretString;
 
 fn creds() -> Credentials {
-    Credentials { password: Some(SecretString::from("mestre".to_owned())), keyfile: None }
+    Credentials {
+        password: Some(SecretString::from("mestre".to_owned())),
+        keyfile: None,
+    }
 }
 
 fn tmpdir(name: &str) -> PathBuf {
@@ -25,7 +28,10 @@ fn tick() {
 }
 
 fn new_entry(title: &str) -> NewEntry {
-    NewEntry { title: title.to_owned(), ..NewEntry::default() }
+    NewEntry {
+        title: title.to_owned(),
+        ..NewEntry::default()
+    }
 }
 
 /// Cria o arquivo base com uma entrada "Base" e devolve (caminho, uuid).
@@ -81,7 +87,12 @@ fn local_edit_and_remote_edit_both_survive() {
     assert_eq!(r.status, SyncStatus::Pushed);
 
     let final_vault = Vault::open(&path, creds().password, None).unwrap();
-    let titles: Vec<_> = final_vault.list(None, true).unwrap().into_iter().map(|e| e.title).collect();
+    let titles: Vec<_> = final_vault
+        .list(None, true)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.title)
+        .collect();
     assert!(titles.contains(&"Remota".to_owned()), "{titles:?}");
     assert!(titles.contains(&"Local".to_owned()), "{titles:?}");
 }
@@ -96,7 +107,13 @@ fn syncthing_conflict_copy_is_absorbed_and_archived() {
     tick();
     let mut other = Vault::open(&path, creds().password, None).unwrap();
     other
-        .edit_entry(id, EntryPatch { notes: Some("offline".to_owned()), ..EntryPatch::default() })
+        .edit_entry(
+            id,
+            EntryPatch {
+                notes: Some("offline".to_owned()),
+                ..EntryPatch::default()
+            },
+        )
         .unwrap();
     let sib = dir.join("Cofre.sync-conflict-20260101-120000-ABCDEFG.kdbx");
     other.save(&sib, creds().password, None).unwrap();
@@ -105,7 +122,10 @@ fn syncthing_conflict_copy_is_absorbed_and_archived() {
     assert_eq!(r.siblings_merged, 1);
     assert_eq!(r.status, SyncStatus::Pushed);
     assert!(!sib.exists());
-    assert!(dir.join("Cofre.sync-conflict-20260101-120000-ABCDEFG.kdbx.merged").exists());
+    assert!(
+        dir.join("Cofre.sync-conflict-20260101-120000-ABCDEFG.kdbx.merged")
+            .exists()
+    );
     let notes = Vault::open(&path, creds().password, None)
         .unwrap()
         .entry_details(id, false)
@@ -123,12 +143,23 @@ fn stale_write_is_rejected_and_backup_is_kept() {
 
     tick();
     fs::write(&path, b"mudou por fora").unwrap();
-    assert_eq!(storage.write_if_match(b"x", Some(&rev)).unwrap(), WriteOutcome::Conflict);
+    assert_eq!(
+        storage.write_if_match(b"x", Some(&rev)).unwrap(),
+        WriteOutcome::Conflict
+    );
     assert_eq!(fs::read(&path).unwrap(), b"mudou por fora");
     // Arquivo inexistente exige expected = None.
     let missing = LocalFile::new(dir.join("novo.kdbx"));
-    assert_eq!(missing.write_if_match(b"x", Some(&Revision::default())).unwrap(), WriteOutcome::Conflict);
-    assert!(matches!(missing.write_if_match(b"x", None).unwrap(), WriteOutcome::Written(_)));
+    assert_eq!(
+        missing
+            .write_if_match(b"x", Some(&Revision::default()))
+            .unwrap(),
+        WriteOutcome::Conflict
+    );
+    assert!(matches!(
+        missing.write_if_match(b"x", None).unwrap(),
+        WriteOutcome::Written(_)
+    ));
 
     // Backup antes de sobrescrever.
     let (path2, _) = seed(&tmpdir("bkp"));
@@ -140,7 +171,11 @@ fn stale_write_is_rejected_and_backup_is_kept() {
         eng.sync(&mut v, &creds(), true).unwrap();
         sleep(Duration::from_millis(5));
     }
-    assert_eq!(fs::read_dir(bdir).unwrap().count(), 2, "rotação mantém só 2");
+    assert_eq!(
+        fs::read_dir(bdir).unwrap().count(),
+        2,
+        "rotação mantém só 2"
+    );
 }
 
 fn device(id: &str, name: &str) -> DeviceIdentity {
@@ -201,7 +236,10 @@ fn two_devices_converge_and_both_are_registered() {
     let mut eb = eb.with_device(device("bbbb-2", "Celular"));
 
     a.add_entry(None, new_entry("Do notebook")).unwrap();
-    assert_eq!(ea.sync(&mut a, &creds(), true).unwrap().status, SyncStatus::Pushed);
+    assert_eq!(
+        ea.sync(&mut a, &creds(), true).unwrap().status,
+        SyncStatus::Pushed
+    );
 
     b.add_entry(None, new_entry("Do celular")).unwrap();
     eb.sync(&mut b, &creds(), true).unwrap();
@@ -214,7 +252,10 @@ fn two_devices_converge_and_both_are_registered() {
     }
     let on_disk = Vault::open(&path, creds().password, None).unwrap();
     let names: Vec<_> = on_disk.list_devices().into_iter().map(|d| d.name).collect();
-    assert!(names.contains(&"Notebook".to_owned()) && names.contains(&"Celular".to_owned()), "{names:?}");
+    assert!(
+        names.contains(&"Notebook".to_owned()) && names.contains(&"Celular".to_owned()),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -224,10 +265,16 @@ fn up_to_date_cycle_does_not_rewrite_the_file() {
     let (mut v, eng) = SyncEngine::open(LocalFile::new(&path), &creds()).unwrap();
     let mut eng = eng.with_device(device("aaaa-1", "Notebook"));
     // O primeiro ciclo registra o dispositivo (heartbeat); o seguinte não pode gravar de novo.
-    assert_eq!(eng.sync(&mut v, &creds(), false).unwrap().status, SyncStatus::Pushed);
+    assert_eq!(
+        eng.sync(&mut v, &creds(), false).unwrap().status,
+        SyncStatus::Pushed
+    );
     let before = fs::metadata(&path).unwrap().modified().unwrap();
     let rev = eng.last_revision().cloned();
-    assert_eq!(eng.sync(&mut v, &creds(), false).unwrap().status, SyncStatus::UpToDate);
+    assert_eq!(
+        eng.sync(&mut v, &creds(), false).unwrap().status,
+        SyncStatus::UpToDate
+    );
     assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
     assert_eq!(eng.last_revision().cloned(), rev);
     assert!(eng.state().last_success_at.is_some());
